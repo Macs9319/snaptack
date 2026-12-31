@@ -5,6 +5,8 @@ Snip, annotate and pin screenshots on Ubuntu.
 Press a key to freeze the screen, drag out a region, draw on it, then copy it,
 save it, or pin it so it floats above your other windows.
 
+![Snaptack annotating a sample window with a box, an arrow, text, a numbered step and pixelated contact details, with the toolbar below the selection](docs/screenshot.png)
+
 - **Snip** any region or the whole screen, with a magnifier and colour picker.
 - **Annotate** with rectangles, ellipses, lines, arrows, pen, highlighter,
   pixelation, text and numbered steps, with undo and redo.
