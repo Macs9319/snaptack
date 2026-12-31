@@ -1,12 +1,35 @@
 # Snaptack
 
-Snip, annotate and pin screenshots on Ubuntu (GNOME, Wayland or X11).
-It uses only packages that ship with Ubuntu Desktop.
+Snip, annotate and pin screenshots on Ubuntu.
+
+Press a key to freeze the screen, drag out a region, draw on it, then copy it,
+save it, or pin it so it floats above your other windows.
+
+- **Snip** any region or the whole screen, with a magnifier and colour picker.
+- **Annotate** with rectangles, ellipses, lines, arrows, pen, highlighter,
+  pixelation, text and numbered steps, with undo and redo.
+- **Pin** snips, images or clipboard text on top of everything. Move, zoom,
+  fade, rotate and flip them, or let clicks pass through.
+- **Quiet**: no flash or shutter sound for Snaptack's own captures.
+- **No extra packages** on a standard Ubuntu Desktop install.
+
+## Requirements
+
+Developed and tested on Ubuntu 26.04 with GNOME 50 on Wayland. It needs
+Python 3, GTK 3, PyGObject and pycairo, which Ubuntu Desktop includes, and
+XWayland for pins. There is code for X11 sessions, but it has not been tested.
 
 ## Install
 
-    python3 install.py                 # for your user only, no sudo
-    python3 install.py --uninstall     # removes it and restores shortcuts
+```bash
+git clone https://github.com/Macs9319/snaptack.git
+cd snaptack
+python3 install.py
+```
+
+This installs for your user only and does not need `sudo`. Log out and back in
+once so GNOME loads the extension that silences the flash and shutter sound.
+The first snip asks for permission to take screenshots.
 
 | Default shortcut | Action |
 | --- | --- |
@@ -14,14 +37,18 @@ It uses only packages that ship with Ubuntu Desktop.
 | Ctrl+Alt+V | Pin the clipboard (image, image file or text) |
 | Ctrl+Alt+H | Hide or show pins |
 
-Change them with `--snip-key`, `--pin-key` and `--toggle-key`, for example
-`--snip-key F1`. A shortcut that is already in use is left alone unless you add
-`--replace-keys`. Snaptack starts at login unless you pass `--no-autostart`.
+### Installer options
 
-The first snip asks for permission to take screenshots.
+| Option | Effect |
+| --- | --- |
+| `--snip-key F1` | Use another shortcut; also `--pin-key` and `--toggle-key` |
+| `--replace-keys` | Take over shortcuts that something else already uses |
+| `--no-autostart` | Do not start at login |
+| `--uninstall` | Remove Snaptack and restore any shortcuts it replaced |
 
-A small GNOME Shell extension (`shell-extension/`) skips the flash and shutter
-sound for Snaptack's own captures. It loads after you log out and back in once.
+Without `--replace-keys`, a shortcut that is already in use is left alone.
+To update, run `git pull`, then `python3 install.py` with the same options, then
+`snaptack quit`. The next snip starts the new version.
 
 ## Snipping
 
@@ -34,28 +61,82 @@ Drag to select, or click for the whole screen. Drag the handles to resize.
 | Shift while drawing | Square, circle or 15° angles |
 | Arrows | Move the selection 1 px (Ctrl grows, Shift shrinks) |
 | Enter or double-click | Copy |
-| Ctrl+T / Ctrl+S | Pin / save |
+| Ctrl+T | Pin |
+| Ctrl+S | Save as PNG or JPEG |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
 | R | Reuse the last region |
-| C / X | Copy the colour under the pointer / switch hex and RGB |
-| Right-click / Esc | Clear the selection / cancel |
+| C | Copy the colour under the pointer |
+| X | Switch between hex and RGB |
+| Right-click | Clear the selection |
+| Esc | Cancel |
 
 In the text tool, click elsewhere or press Ctrl+Enter to finish.
-Pixelated text can sometimes be reconstructed; cover real secrets with something solid.
+
+> [!WARNING]
+> Pixelated text can sometimes be reconstructed. Crop out real secrets instead.
 
 ## Pins
 
-Drag to move, scroll to zoom, Ctrl+scroll to fade, double-click or Esc to close.
-Keys 1/2 rotate, 3/4 flip, 0 resets the size. Right-click for everything else.
+| Input | Action |
+| --- | --- |
+| Drag, or arrow keys | Move |
+| Scroll, or + and - | Zoom |
+| Ctrl+scroll | Fade |
+| 1 / 2 | Rotate left / right |
+| 3 / 4 | Flip horizontally / vertically |
+| 0 or middle-click | Original size |
+| Ctrl+C / Ctrl+S | Copy / save |
+| Double-click or Esc | Close |
+| Right-click | All options, including click-through |
+
+A click-through pin ignores the mouse. Use *Make pins clickable again* in the
+tray menu to get it back.
+
+## Command line
+
+```bash
+snaptack snip              # start a snip
+snaptack snip --delay 3    # wait first, for example to open a menu
+snaptack pin picture.png   # pin an image file
+snaptack paste             # pin the clipboard
+snaptack toggle            # hide or show pins
+snaptack quit
+```
 
 ## Limits
 
 - Wayland does not tell apps where other windows are, so there is no automatic
   window detection.
 - Pins are not kept after you quit Snaptack.
+- Several monitors are supported in the code but have not been tested yet.
+- The quiet extension is marked for GNOME 50. On other versions GNOME ignores
+  it and the flash and sound return; everything else keeps working.
+
+## How it works
+
+Screenshots go through the desktop portal, so Ubuntu's screenshot permission
+applies. The image is held in memory, and the file the portal creates is deleted
+as soon as it has been read. Snaptack makes no network connections.
+
+The app runs through XWayland because Wayland gives apps no way to place windows
+or keep them on top. The GNOME Shell extension in `shell-extension/` takes no
+screenshots: it only skips the flash and sound for Snaptack's next capture.
 
 ## Development
 
-    python3 -m snaptack snip                   # run from this folder
-    python3 -m snaptack snip --image some.png  # use a file as the screen
-    python3 -m unittest
+```bash
+python3 -m snaptack snip                   # run without installing
+python3 -m snaptack snip --image some.png  # use a file as the screen
+python3 -m unittest
+```
+
+Run `snaptack quit` first if an installed copy is running, because only one
+instance runs at a time.
+
+## Licence
+
+Copyright (C) 2026 Macs9319
+
+Snaptack is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License version 3, as published by the Free
+Software Foundation. It comes with no warranty. See [LICENSE](LICENSE).
