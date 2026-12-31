@@ -1,0 +1,7 @@
+{
+  "uuid": "quiet@snaptack.local",
+  "name": "Snaptack Quiet Capture",
+  "description": "Skips the flash and shutter sound for screenshots taken by Snaptack.",
+  "shell-version": ["50"],
+  "version": 1
+}

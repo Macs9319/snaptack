@@ -1,0 +1,199 @@
+"""Single-instance application: commands, tray and wiring."""
+import argparse
+import os
+import sys
+
+from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk
+
+from . import APP_ID, APP_NAME, __version__, capture, native, output
+from .overlay import SnipSession
+from .pin import PinManager
+from .tray import Tray
+
+CSS = b"""
+window.snaptack-overlay, window.snaptack-pin { background: transparent; }
+.snaptack-bar { background: #1d1f27; border-radius: 9px; padding: 5px; }
+.snaptack-bar button { padding: 4px; margin: 0; min-width: 22px; min-height: 22px;
+  border: none; border-radius: 6px; background: transparent; box-shadow: none; }
+.snaptack-bar button:hover { background: #343846; }
+.snaptack-bar button:disabled { opacity: 0.35; }
+.snaptack-bar button.active { background: #4a5064; box-shadow: inset 0 -2px #ff7a59; }
+.snaptack-bar button.primary { background: #ff7a59; }
+.snaptack-bar separator { background: #3a3e4c; min-width: 1px; }
+.snaptack-text, .snaptack-text text { background: transparent; }
+"""
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        prog="snaptack", description="Snip, annotate and pin screenshots.")
+    p.add_argument("--version", action="version", version=__version__)
+    sub = p.add_subparsers(dest="command")
+    snip = sub.add_parser("snip", help="select and annotate a screen region")
+    snip.add_argument("--delay", type=int, default=0, metavar="SECONDS")
+    snip.add_argument("--image", metavar="FILE",
+                      help="use a PNG file instead of capturing the screen")
+    sub.add_parser("paste", help="pin the clipboard image or text")
+    pin = sub.add_parser("pin", help="pin an image file")
+    pin.add_argument("file")
+    sub.add_parser("toggle", help="hide or show all pins")
+    sub.add_parser("quit", help="stop the running instance")
+    return p
+
+
+class App(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID,
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.session = None
+        self.capturing = False
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        self.hold()     # stay alive for pins, the clipboard and the tray
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.state = output.load_state()
+        self.pins = PinManager(self.state)
+        self.bus = self.get_dbus_connection()
+        capture.wake_portal(self.bus)
+        # The launcher script triggers these over D-Bus, which skips the cost
+        # of starting a second Python process for every key press.
+        for name, run in (("snip", self.snip), ("paste", self.paste),
+                          ("toggle", self.pins.toggle)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda _a, _p, run=run: run())
+            self.add_action(action)
+        self.tray = Tray(self.bus, [
+            ("Snip", self.snip),
+            ("Snip in 3 seconds", lambda: self.snip(3)),
+            ("Pin clipboard", self.paste), None,
+            ("Hide / show pins", self.pins.toggle),
+            ("Make pins clickable again", self.pins.restore_input),
+            ("Close all pins", self.pins.close_all), None,
+            ("Quit", self.quit)], self.snip)
+
+    def do_command_line(self, command_line):
+        args = parser().parse_args(command_line.get_arguments()[1:])
+        if args.command == "snip":
+            self.snip(args.delay, args.image)
+        elif args.command == "paste":
+            self.paste()
+        elif args.command == "pin":
+            self.pin_file(args.file)
+        elif args.command == "toggle":
+            self.pins.toggle()
+        elif args.command == "quit":
+            self.quit()
+        return 0
+
+    def notify(self, title, body):
+        note = Gio.Notification.new(title)
+        note.set_body(body)
+        self.send_notification("status", note)
+
+    @staticmethod
+    def density():
+        """Screen pixels per logical pixel, for images of unknown origin."""
+        monitor = Gdk.Display.get_default().get_monitor(0)
+        return float(monitor.get_scale_factor()) if monitor else 1.0
+
+    def snip(self, delay=0, image=None):
+        if self.session or self.capturing:
+            return
+        self.capturing = True
+        if image:
+            try:
+                self.on_captured(
+                    native.pixbuf_to_surface(GdkPixbuf.Pixbuf.new_from_file(image)),
+                    None)
+            except GLib.Error as error:
+                self.on_captured(None, error.message)
+            return
+        run = lambda: capture.grab(self.bus, self.on_captured) and False
+        GLib.timeout_add(max(0, delay) * 1000, run) if delay > 0 else run()
+
+    def on_captured(self, surface, error):
+        self.capturing = False
+        if error == capture.DENIED:
+            self.ask_permission()
+            return
+        if error:
+            self.notify("Snip failed", error)
+            return
+        self.session = SnipSession(
+            capture.split_monitors(surface), self.state, self.on_snipped)
+
+    def ask_permission(self):
+        """Request access again from a focused window.
+
+        GNOME can only show its permission dialog while some app has focus,
+        so the first request fails when the shortcut is used on an empty desktop.
+        """
+        self.capturing = True
+        box = Gtk.MessageDialog(
+            message_type=Gtk.MessageType.INFO, title=APP_NAME,
+            text="Allow Snaptack to take screenshots",
+            secondary_text="Choose Continue, then allow screenshots when "
+                           "Ubuntu asks. You only need to do this once.\n\n"
+                           "If you refused earlier, turn it on in "
+                           "Settings \u2192 Apps \u2192 Snaptack.")
+        box.add_buttons("_Cancel", Gtk.ResponseType.CANCEL,
+                        "Con_tinue", Gtk.ResponseType.ACCEPT)
+        box.set_default_response(Gtk.ResponseType.ACCEPT)
+
+        def answered(_surface, error):
+            box.destroy()
+            self.capturing = False
+            if error:
+                self.notify("Snip failed", error)
+            else:
+                # That image shows our own window; take a clean one.
+                self.capturing = True
+                GLib.timeout_add(
+                    400, lambda: capture.grab(self.bus, self.on_captured) and False)
+
+        def respond(_box, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                box.set_sensitive(False)
+                capture.grab(self.bus, answered)
+            else:
+                box.destroy()
+                self.capturing = False
+
+        box.connect("response", respond)
+        box.realize()
+        box.present_with_time(GdkX11.x11_get_server_time(box.get_window()))
+
+    def on_snipped(self, action, pixbuf, origin, scale):
+        self.session = None
+        if action == "copy":
+            output.copy_image(pixbuf)
+        elif action == "pin":
+            self.pins.add(pixbuf, origin, scale)
+
+    def paste(self):
+        if not self.pins.paste(self.density()):
+            self.notify("Nothing to pin", "The clipboard has no image or text.")
+
+    def pin_file(self, path):
+        try:
+            self.pins.add(GdkPixbuf.Pixbuf.new_from_file(path), None,
+                          self.density())
+        except GLib.Error as error:
+            self.notify("Could not open the image", error.message)
+
+
+def main():
+    argv = sys.argv[1:]
+    args = parser().parse_args(argv)        # report mistakes in this terminal
+    path = getattr(args, "file", None) or getattr(args, "image", None)
+    if path:
+        # The running instance has another working directory.
+        argv = [os.path.abspath(a) if a == path else a for a in argv]
+    GLib.set_prgname(APP_ID)
+    GLib.set_application_name(APP_NAME)
+    return App().run([sys.argv[0]] + argv)
