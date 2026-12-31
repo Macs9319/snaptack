@@ -1,4 +1,10 @@
+import json
+import os
+import struct
+import tempfile
 import unittest
+import zlib
+from unittest import mock
 
 import cairo
 import gi
@@ -8,7 +14,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 
 from install import normal
-from snaptack import native
+from snaptack import native, output
 from snaptack.geometry import Rect
 from snaptack.shapes import Shape, render
 
@@ -116,6 +122,51 @@ class Native(unittest.TestCase):
         w2, h2 = native.text(ctx, "你好 é\nx", "Sans 20px", draw=False)
         self.assertGreater(w1, 20)
         self.assertGreater(h2, h1)
+
+
+class UntrustedInput(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "x.png")
+
+    def test_normal_image_opens(self):
+        canvas(7, 3).write_to_png(self.path)
+        self.assertEqual(output.load_image(self.path).get_width(), 7)
+
+    def test_pipe_does_not_hang(self):
+        os.mkfifo(self.path)
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            output.load_image(self.path)
+
+    def test_huge_dimensions_refused(self):
+        def chunk(kind, data):
+            return (struct.pack(">I", len(data)) + kind + data
+                    + struct.pack(">I", zlib.crc32(kind + data)))
+        header = struct.pack(">IIBBBBB", 20000, 20000, 1, 0, 0, 0, 0)
+        rows = zlib.compress(bytes(2501) * 20000)
+        with open(self.path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+                    + chunk(b"IDAT", rows) + chunk(b"IEND", b""))
+        with self.assertRaisesRegex(ValueError, "too many pixels"):
+            output.load_image(self.path)
+
+    def test_not_an_image_or_missing(self):
+        with self.assertRaises(ValueError):
+            output.load_image(self.path)
+        with open(self.path, "w") as f:
+            f.write("hello")
+        with self.assertRaises(ValueError):
+            output.load_image(self.path)
+
+    def test_state_is_clamped(self):
+        for saved in ({"width": 10**9, "color": -7}, {"width": "x"}, [1]):
+            with open(self.path, "w") as f:
+                json.dump(saved, f)
+            with mock.patch.object(output, "CONFIG", self.path):
+                state = output.load_state()
+            self.assertIn(state["width"], range(1, 21))
+            self.assertIn(state["color"], range(8))
 
 
 class Shortcuts(unittest.TestCase):

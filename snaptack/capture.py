@@ -120,7 +120,11 @@ def _grab_portal(bus, done):
         if code != 0:
             finish(None, DENIED)
             return
-        filename = unquote(urlparse(results["uri"]).path)
+        uri = urlparse(results.get("uri", ""))
+        if uri.scheme != "file" or uri.netloc:
+            finish(None, "The screenshot service returned no local file.")
+            return
+        filename = unquote(uri.path)
         try:
             surface = cairo.ImageSurface.create_from_png(filename)
         except (OSError, cairo.Error) as error:

@@ -70,8 +70,8 @@ class Pin(Gtk.Window):
 
     def set_zoom(self, zoom):
         longest = max(self.pixbuf.get_width(), self.pixbuf.get_height())
-        # Keep the window between 24 and 6000 logical pixels.
-        low, high = 24 * self.density / longest, 6000 * self.density / longest
+        # Keep the window between 24 and 4000 logical pixels.
+        low, high = 24 * self.density / longest, 4000 * self.density / longest
         self.zoom = max(min(low, 1), min(max(high, 1), min(zoom, 8)))
         self.refresh()
 
@@ -217,9 +217,9 @@ class PinManager:
         for uri in clipboard.wait_for_uris() or []:
             try:
                 path = GLib.filename_from_uri(uri)[0]
-                self.add(GdkPixbuf.Pixbuf.new_from_file(path), None, density)
+                self.add(output.load_image(path), None, density)
                 return True
-            except GLib.Error:
+            except (GLib.Error, ValueError):
                 continue
         pixbuf = clipboard.wait_for_image()
         if pixbuf:

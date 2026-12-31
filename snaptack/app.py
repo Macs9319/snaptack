@@ -3,7 +3,7 @@ import argparse
 import os
 import sys
 
-from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk
+from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
 from . import APP_ID, APP_NAME, __version__, capture, native, output
 from .overlay import SnipSession
@@ -77,7 +77,10 @@ class App(Gtk.Application):
             ("Quit", self.quit)], self.snip)
 
     def do_command_line(self, command_line):
-        args = parser().parse_args(command_line.get_arguments()[1:])
+        try:
+            args = parser().parse_args(command_line.get_arguments()[1:])
+        except SystemExit:      # a bad request must not stop this instance
+            return 2
         if args.command == "snip":
             self.snip(args.delay, args.image)
         elif args.command == "paste":
@@ -108,13 +111,13 @@ class App(Gtk.Application):
         if image:
             try:
                 self.on_captured(
-                    native.pixbuf_to_surface(GdkPixbuf.Pixbuf.new_from_file(image)),
+                    native.pixbuf_to_surface(output.load_image(image)),
                     None)
-            except GLib.Error as error:
-                self.on_captured(None, error.message)
+            except (GLib.Error, ValueError) as error:
+                self.on_captured(None, getattr(error, "message", str(error)))
             return
         run = lambda: capture.grab(self.bus, self.on_captured) and False
-        GLib.timeout_add(max(0, delay) * 1000, run) if delay > 0 else run()
+        GLib.timeout_add(min(delay, 3600) * 1000, run) if delay > 0 else run()
 
     def on_captured(self, surface, error):
         self.capturing = False
@@ -181,10 +184,11 @@ class App(Gtk.Application):
 
     def pin_file(self, path):
         try:
-            self.pins.add(GdkPixbuf.Pixbuf.new_from_file(path), None,
+            self.pins.add(output.load_image(path), None,
                           self.density())
-        except GLib.Error as error:
-            self.notify("Could not open the image", error.message)
+        except (GLib.Error, ValueError) as error:
+            self.notify("Could not open the image",
+                        getattr(error, "message", str(error)))
 
 
 def main():

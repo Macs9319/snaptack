@@ -20,7 +20,10 @@ export default class QuietCapture extends Extension {
         this._watch = Gio.bus_watch_name(
             Gio.BusType.SESSION, APP, Gio.BusNameWatcherFlags.NONE,
             (_bus, _name, owner) => (this._owner = owner),
-            () => (this._owner = null));
+            () => {
+                this._owner = null;
+                this._quietUntil = 0;
+            });
 
         this._dbus = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
         this._dbus.export(Gio.DBus.session, PATH);

@@ -1,12 +1,15 @@
 """Clipboard, file saving and remembered preferences."""
 import json
 import os
+import stat
 import time
 
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
 DEFAULTS = {"color": 0, "width": 4, "folder": ""}
+MAX_FILE_BYTES = 200 * 1024 * 1024
+MAX_PIXELS = 100_000_000        # about 400 MB once decoded
 
 
 def load_state():
@@ -18,12 +21,35 @@ def load_state():
                       if type(saved.get(k)) is type(DEFAULTS[k])})
     except (OSError, ValueError, AttributeError):
         pass
+    state["width"] = max(1, min(20, state["width"]))
+    state["color"] = max(0, min(7, state["color"]))
     return state
+
+
+def load_image(path):
+    """Open an image file, refusing ones that would hang or exhaust memory.
+
+    Raises ValueError or GLib.Error with a message for the user.
+    """
+    try:
+        info = os.stat(path)
+    except OSError as error:
+        raise ValueError(f"{path}: {error.strerror}") from error
+    if not stat.S_ISREG(info.st_mode):      # pipes and devices block forever
+        raise ValueError(f"{path} is not a regular file.")
+    if info.st_size > MAX_FILE_BYTES:
+        raise ValueError(f"{path} is too large.")
+    kind, width, height = GdkPixbuf.Pixbuf.get_file_info(path)
+    if kind is None:
+        raise ValueError(f"{path} is not a supported image.")
+    if width * height > MAX_PIXELS:         # small files can decode to gigabytes
+        raise ValueError(f"{path} has too many pixels ({width} x {height}).")
+    return GdkPixbuf.Pixbuf.new_from_file(path)
 
 
 def save_state(state):
     try:
-        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
         with open(CONFIG, "w") as f:
             json.dump(state, f)
     except OSError:

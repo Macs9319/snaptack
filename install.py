@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -28,16 +29,24 @@ SCHEMAS = (MEDIA, "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings",
 
 # Plain commands go straight to the running instance, which is much faster than
 # starting Python. If it is not running, or for anything else, start normally.
+# Python runs isolated (-I) so that it never imports modules from the current
+# folder, PYTHONPATH or the user's site-packages.
 LAUNCHER = """#!/bin/sh
 if [ $# -eq 1 ]; then
     case "$1" in snip|paste|toggle)
-        gdbus call --session --timeout 5 --dest local.snaptack.App \\
+        /usr/bin/gdbus call --session --timeout 5 --dest local.snaptack.App \\
             --object-path /local/snaptack/App \\
             --method org.gtk.Actions.Activate "$1" "[]" "{{}}" \\
             >/dev/null 2>&1 && exit 0 ;;
     esac
 fi
-PYTHONPATH="{lib}" exec /usr/bin/python3 -m snaptack "$@"
+exec /usr/bin/python3 -I {run} "$@"
+"""
+RUN = """import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import snaptack.__main__  # noqa: E402,F401
 """
 
 
@@ -114,9 +123,10 @@ def install(args):
     shutil.rmtree(LIB / "snaptack", ignore_errors=True)
     shutil.copytree(HERE / "snaptack", LIB / "snaptack",
                     ignore=shutil.ignore_patterns("__pycache__"))
+    (LIB / "run.py").write_text(RUN)
     for f in (BIN, DESKTOP, ICON, AUTOSTART):
         f.parent.mkdir(parents=True, exist_ok=True)
-    BIN.write_text(LAUNCHER.format(lib=LIB))
+    BIN.write_text(LAUNCHER.format(run=shlex.quote(str(LIB / "run.py"))))
     BIN.chmod(0o755)
     shutil.copy(HERE / "snaptack/data/snaptack.svg", ICON)
     entry = (f"[Desktop Entry]\nType=Application\nName=Snaptack\n"
@@ -132,9 +142,10 @@ def install(args):
     enable_extension(True)
     subprocess.run(["update-desktop-database", DESKTOP.parent], check=False)
     print(f"Installed {BIN}\nShortcuts:")
-    bind("snip", "Snip", args.snip_key, f"{BIN} snip", args.replace_keys)
-    bind("paste", "Pin clipboard", args.pin_key, f"{BIN} paste", args.replace_keys)
-    bind("toggle", "Hide or show pins", args.toggle_key, f"{BIN} toggle",
+    program = shlex.quote(str(BIN))
+    bind("snip", "Snip", args.snip_key, f"{program} snip", args.replace_keys)
+    bind("paste", "Pin clipboard", args.pin_key, f"{program} paste", args.replace_keys)
+    bind("toggle", "Hide or show pins", args.toggle_key, f"{program} toggle",
          args.replace_keys)
     Gio.Settings.sync()
     if new:
