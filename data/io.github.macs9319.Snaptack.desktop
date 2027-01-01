@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Snaptack
+Comment=Snip, annotate and pin screenshots
+Keywords=screenshot;snip;capture;annotate;pin;
+Icon=io.github.macs9319.Snaptack
+Categories=Utility;GTK;
+StartupNotify=false
+Exec=/usr/bin/snaptack snip

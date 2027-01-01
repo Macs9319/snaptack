@@ -1,7 +1,8 @@
 {
-  "uuid": "quiet@snaptack.local",
+  "uuid": "quiet@macs9319.github.io",
   "name": "Snaptack Quiet Capture",
   "description": "Skips the flash and shutter sound for screenshots taken by Snaptack.",
+  "url": "https://github.com/Macs9319/snaptack",
   "shell-version": ["50"],
   "version": 1
 }

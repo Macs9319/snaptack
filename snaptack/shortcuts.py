@@ -110,6 +110,13 @@ class Shortcuts:
             return None
         return Gio.Settings.new_full(found, self.backend, path)
 
+    def value(self, schema, path, key):
+        """The value of a GNOME setting, or None if there is no such setting."""
+        s = self._open(schema, path)
+        if not s or key not in s.props.settings_schema.list_keys():
+            return None
+        return s.get_value(key).unpack()
+
     def _custom(self):
         media = self._open(MEDIA)
         paths = media.get_strv("custom-keybindings") if media else []
@@ -180,6 +187,20 @@ class Shortcuts:
     def remove_all(self):
         """Remove every shortcut that starts Snaptack."""
         self._delete(list(self._entries()))
+        self._give_back()
+
+    def adopt(self, old_program, taken):
+        """Continue for a copy of Snaptack that was started by old_program.
+
+        taken: what it took over, as in the state.
+        """
+        new = [r for r in taken if r not in self.state["taken"]]
+        self.state["taken"] = self.state["taken"] + new
+        output.save_state(self.state)
+        for entry in self._entries():
+            program, *arguments = shlex.split(entry.get_string("command"))
+            if program == old_program:
+                entry.set_string("command", shlex.join([self.program, *arguments]))
         self._give_back()
 
     def _create(self, command):

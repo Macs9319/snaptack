@@ -6,10 +6,10 @@ import GLib from 'gi://GLib';
 import {Extension, InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {ScreenshotService} from 'resource:///org/gnome/shell/ui/screenshot.js';
 
-const APP = 'local.snaptack.App';
-const PATH = '/local/snaptack/Quiet';
+const APP = 'io.github.macs9319.Snaptack';
+const PATH = '/io/github/macs9319/Snaptack/Quiet';
 const WINDOW_US = 3 * GLib.USEC_PER_SEC;
-const IFACE = `<node><interface name="local.snaptack.Quiet">
+const IFACE = `<node><interface name="io.github.macs9319.Snaptack.Quiet">
   <method name="QuietNext"/>
 </interface></node>`;
 

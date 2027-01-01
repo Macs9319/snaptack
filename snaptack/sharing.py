@@ -270,11 +270,11 @@ class FasterSnips:
         self._slow = None       # monitor setup of the last snip, if it was slow
 
     def _token(self):
-        token = self.state["sharing"].get(monitor_setup())
+        token = self.state["shared_capture"].get(monitor_setup())
         return token if isinstance(token, str) else ""
 
     def _remember(self, setup, token, failures=0):
-        for name, value in (("sharing", token), ("failures", failures)):
+        for name, value in (("shared_capture", token), ("failures", failures)):
             others = {k: v for k, v in self.state[name].items() if k != setup}
             self.state[name] = {**others, setup: value} if value else others
         self._no_suggestion(setup)
@@ -304,8 +304,8 @@ class FasterSnips:
         if self.asking:
             return
         if self.on:
-            self._no_suggestion(*self.state["sharing"])
-            self.state["sharing"], self.state["failures"] = {}, {}
+            self._no_suggestion(*self.state["shared_capture"])
+            self.state["shared_capture"], self.state["failures"] = {}, {}
             output.save_state(self.state)
             self.changed()
         else:

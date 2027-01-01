@@ -13,7 +13,9 @@ DEFAULTS = {"color": 0, "width": 4, "folder": "",
             "keep_pins": True, "hidden": False,
             "taken": [],            # shortcuts to give back, see shortcuts.py
             # The next three are about shared capture, by monitor setup.
-            "sharing": {},          # setup -> screen sharing permission
+            # A permission belongs to the app's ID, so "sharing", which held
+            # those of the earlier ID, must not be read again.
+            "shared_capture": {},   # setup -> screen sharing permission
             "failures": {},         # setup -> failures in a row
             "suggested": []}        # setups whose user knows the option
 MAX_FILE_BYTES = 200 * 1024 * 1024

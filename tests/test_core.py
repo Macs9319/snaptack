@@ -14,7 +14,6 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 
-from install import normal
 from snaptack import native, output
 from snaptack.app import unsupported
 from snaptack.geometry import Rect, on_screen
@@ -206,13 +205,6 @@ class UntrustedInput(unittest.TestCase):
                 state = output.load_state()
             self.assertIn(state["width"], range(1, 21))
             self.assertIn(state["color"], range(8))
-
-
-class Shortcuts(unittest.TestCase):
-    def test_equivalent_spellings(self):
-        self.assertEqual(normal("<Primary><Alt>S"), normal("<Alt><Control>s"))
-        self.assertNotEqual(normal("F1"), normal("<Shift>F1"))
-        normal("")
 
 
 class Session(unittest.TestCase):

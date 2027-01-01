@@ -1,0 +1,5 @@
+bin/snaptack usr/bin
+snaptack usr/share/snaptack
+data/io.github.macs9319.Snaptack.desktop usr/share/applications
+data/io.github.macs9319.Snaptack.svg usr/share/icons/hicolor/scalable/apps
+shell-extension/extension.js shell-extension/metadata.json usr/share/gnome-shell/extensions/quiet@macs9319.github.io

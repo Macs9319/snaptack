@@ -6,7 +6,7 @@ from gi.repository import Gio, GLib
 
 from . import APP_ID, APP_NAME
 
-EXTENSION_ID = "quiet@snaptack.local"
+EXTENSION_ID = "quiet@macs9319.github.io"
 CODE = Path(__file__).resolve().parent.parent
 PACKAGED = CODE == Path("/usr/share/snaptack")      # not a checkout
 # The command that starts this copy.
@@ -15,9 +15,9 @@ PROGRAM = "/usr/bin/snaptack" if PACKAGED else str(CODE / "bin/snaptack")
 
 class LoginStart:
     """Starting when the user logs in."""
-    def __init__(self, folder=None):
+    def __init__(self, folder=None, app_id=APP_ID):
         folder = folder or os.path.join(GLib.get_user_config_dir(), "autostart")
-        self.path = Path(folder, f"{APP_ID}.desktop")
+        self.path = Path(folder, f"{app_id}.desktop")
 
     @property
     def on(self):
@@ -64,8 +64,13 @@ class QuietExtension:
                 folder, "gnome-shell/extensions", EXTENSION_ID))
             for folder in (GLib.get_user_data_dir(), *GLib.get_system_data_dirs()))
 
-    def _listed(self, key):
-        return EXTENSION_ID in self.settings.get_strv(key)
+    def _listed(self, key, extension=EXTENSION_ID):
+        return extension in self.settings.get_strv(key)
+
+    def _list(self, key, listed, extension=EXTENSION_ID):
+        if listed != self._listed(key, extension):
+            others = [e for e in self.settings.get_strv(key) if e != extension]
+            self.settings.set_strv(key, others + [extension] * listed)
 
     @property
     def on(self):
@@ -73,10 +78,15 @@ class QuietExtension:
             and not self._listed("disabled-extensions")
 
     def set(self, on):
+        if self.settings:
+            self._list("disabled-extensions", False)
+            self._list("enabled-extensions", on)
+
+    def replace(self, old):
+        """Take over from the extension that had this ID before."""
         if not self.settings:
             return
-        for key, listed in (("disabled-extensions", False),
-                            ("enabled-extensions", on)):
-            others = [e for e in self.settings.get_strv(key) if e != EXTENSION_ID]
-            if listed != self._listed(key):
-                self.settings.set_strv(key, others + [EXTENSION_ID] * listed)
+        if self._listed("enabled-extensions", old):
+            self.set(not self._listed("disabled-extensions", old))
+        for key in ("enabled-extensions", "disabled-extensions"):
+            self._list(key, False, old)

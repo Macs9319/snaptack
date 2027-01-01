@@ -3,8 +3,8 @@
 # starting Python. If it is not running, or for anything else, start normally.
 if [ $# -eq 1 ]; then
     case "$1" in snip|paste|toggle)
-        /usr/bin/gdbus call --session --timeout 5 --dest local.snaptack.App \
-            --object-path /local/snaptack/App \
+        /usr/bin/gdbus call --session --timeout 5 --dest io.github.macs9319.Snaptack \
+            --object-path /io/github/macs9319/Snaptack \
             --method org.gtk.Actions.Activate "$1" "[]" "{}" \
             >/dev/null 2>&1 && exit 0 ;;
     esac

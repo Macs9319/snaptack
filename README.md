@@ -15,25 +15,29 @@ save it, or pin it so it floats above your other windows.
 - **Kept**: pins come back after you log out or restart, unless you choose
   otherwise.
 - **Quiet**: no flash or shutter sound for Snaptack's own captures.
-- **No extra packages** on a standard Ubuntu Desktop install.
 
 ## Requirements
 
-Ubuntu 26.04 with its standard GNOME 50 desktop, which always uses Wayland. It
-needs Python 3, GTK 3, PyGObject and pycairo, and XWayland for pins. Ubuntu
-Desktop includes all of them.
+Ubuntu 26.04 with its standard GNOME 50 desktop, which always uses Wayland. The
+package installs anything else that is missing.
 
 ## Install
 
-```bash
-git clone https://github.com/Macs9319/snaptack.git
-cd snaptack
-python3 install.py
-```
+Download the `.deb` file from the
+[latest release](https://github.com/Macs9319/snaptack/releases/latest),
+double-click it and choose *Install*. Then start Snaptack from your apps. A
+window welcomes you and sets up shortcuts and starting at login.
 
-This installs for your user only and does not need `sudo`. Log out and back in
-once so GNOME loads the extension that silences the flash and shutter sound.
-The first snip asks for permission to take screenshots.
+Log out and back in once so GNOME loads the extension that silences the flash and
+shutter sound. The first snip asks for permission to take screenshots.
+
+To update, install the newer file the same way. A running copy keeps working, and
+the new version is used the next time Snaptack starts.
+
+If you installed Snaptack with its earlier install script, just install the
+package and start it. It removes the old copy and keeps your pins, settings and
+shortcuts. Ubuntu asks for the screenshot permission again, and *Faster snips* has
+to be turned on again.
 
 | Default shortcut | Action |
 | --- | --- |
@@ -41,18 +45,17 @@ The first snip asks for permission to take screenshots.
 | Ctrl+Alt+V | Pin the clipboard (image, image file or text) |
 | Ctrl+Alt+H | Hide or show pins |
 
-### Installer options
+### Remove
 
-| Option | Effect |
-| --- | --- |
-| `--snip-key F1` | Use another shortcut; also `--pin-key` and `--toggle-key` |
-| `--replace-keys` | Take over shortcuts that something else already uses |
-| `--no-autostart` | Do not start at login |
-| `--uninstall` | Remove Snaptack and its kept pins, and restore any shortcuts it replaced |
+1. To delete your pins and settings too, choose *Delete all my Snaptack data…* in
+   the [Settings window](#settings) first. Every user of the computer has their
+   own.
+2. Right-click Snaptack in your apps, choose *App Details*, then *Uninstall*. Or
+   run `sudo apt remove snaptack`.
 
-Without `--replace-keys`, a shortcut that is already in use is left alone.
-To update, run `git pull`, then `python3 install.py` with the same options, then
-`snaptack quit`. The next snip starts the new version.
+Without the first step, pins stay on the disk **unencrypted** in
+`~/.local/state/snaptack`, and settings in `~/.config/snaptack`. You can also
+delete those two folders by hand.
 
 ## Snipping
 
@@ -155,7 +158,8 @@ nothing else on your desktop until you choose *Start using Snaptack*.
 Snaptack, Ubuntu and GNOME filled in. Nothing is sent until you submit it.
 
 *Delete all my Snaptack data…* closes all pins, deletes everything Snaptack
-stored for you, gives back shortcuts it took over, and quits.
+stored for you, gives back shortcuts it took over, and quits. Use it before you
+uninstall Snaptack.
 
 ## Command line
 
@@ -190,13 +194,25 @@ screenshots: it only skips the flash and sound for Snaptack's next capture.
 ## Development
 
 ```bash
-python3 -m snaptack snip                   # run without installing
-python3 -m snaptack snip --image some.png  # use a file as the screen
+bin/snaptack snip                   # run without installing
+bin/snaptack snip --image some.png  # use a file as the screen
 python3 -m unittest
 ```
 
 Run `snaptack quit` first if an installed copy is running, because only one
-instance runs at a time.
+instance runs at a time. Both use the same pins and settings. Shortcuts and
+starting at login that you set up from a checkout run that checkout. *Quiet snips*
+needs the package.
+
+To build the package, install the tools once with
+`sudo apt install dpkg-dev debhelper dh-python`. Then run this, which puts
+`snaptack_<version>_all.deb` in the folder above:
+
+```bash
+dpkg-buildpackage --build=binary --no-sign
+```
+
+The version is in `snaptack/__init__.py` and `debian/changelog`.
 
 ## Licence
 

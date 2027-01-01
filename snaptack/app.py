@@ -6,7 +6,8 @@ import sys
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
 from . import APP_ID, APP_NAME, __version__, capture, native, output, report, sharing
-from .desktop import PROGRAM, LoginStart, QuietExtension
+from .desktop import PACKAGED, PROGRAM, LoginStart, QuietExtension
+from .legacy import ScriptInstall
 from .overlay import SnipSession
 from .pin import PinManager
 from .settings import SettingsWindow
@@ -64,6 +65,12 @@ class App(Gtk.Application):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         first_start = not os.path.lexists(output.CONFIG)
         self.state = output.load_state()
+        self.shortcuts = Shortcuts(self.state, PROGRAM)
+        script = ScriptInstall()
+        if PACKAGED and script.found:
+            script.replace(self.state, self.shortcuts, LoginStart(), QuietExtension())
+            first_start = False
+            GLib.idle_add(self.explain_replacement)
         self.pins = PinManager(
             self.state,
             PinStore(output.PINS, on_failure=lambda reason: GLib.idle_add(
@@ -81,7 +88,6 @@ class App(Gtk.Application):
             self.add_action(action)
         self.faster = sharing.FasterSnips(
             self.bus, self.state, self.notify, self.refresh_settings)
-        self.shortcuts = Shortcuts(self.state, PROGRAM)
         self.tray = Tray(self.bus, [
             ("Snip", self.snip),
             ("Snip in 3 seconds", lambda: self.snip(3)),
@@ -139,6 +145,13 @@ class App(Gtk.Application):
         self.notify("Pins cannot be stored",
                     "They stay on screen, but may be lost when Snaptack stops."
                     + (f"\n{reason}." if reason else ""), "storing")
+        return False
+
+    def explain_replacement(self):
+        self.notify("The old copy of Snaptack was removed",
+                    "Your pins, settings and shortcuts are still here. Ubuntu "
+                    "will ask for the screenshot permission once more. Log out "
+                    "and back in once to keep snips quiet.", "replaced")
         return False
 
     def remind_of_hidden_pins(self):
@@ -328,6 +341,10 @@ def main():
     reason = unsupported(os.environ)
     if reason:
         return refuse(reason)
+    if PACKAGED and not ScriptInstall().stop():
+        # Both copies would store the same pins.
+        return refuse("An older copy of Snaptack is still running. Log out and "
+                      "back in, then try again.")
     path = getattr(args, "file", None) or getattr(args, "image", None)
     if path:
         # The running instance has another working directory.

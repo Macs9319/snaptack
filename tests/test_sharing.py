@@ -245,7 +245,7 @@ class Switch(unittest.TestCase):
         self.setup = "office"
         self.turn_on()
         self.faster.toggle()
-        self.assertEqual(output.load_state()["sharing"], {})
+        self.assertEqual(output.load_state()["shared_capture"], {})
 
     def test_snipping_while_the_permission_dialog_is_open(self):
         with mock.patch.object(sharing, "shared_capture") as share:
@@ -260,12 +260,12 @@ class Switch(unittest.TestCase):
 
     def test_damaged_state_counts_as_off(self):
         for saved in ({"home": 5}, {"home": ""}):
-            output.save_state({**output.DEFAULTS, "sharing": saved})
+            output.save_state({**output.DEFAULTS, "shared_capture": saved})
             self.restart()
             self.assertFalse(self.faster.on)
 
     def test_damaged_failure_count_starts_again(self):
-        output.save_state({**output.DEFAULTS, "sharing": {"home": "token"},
+        output.save_state({**output.DEFAULTS, "shared_capture": {"home": "token"},
                            "failures": {"home": "x"}})
         self.restart()
         self.fail()

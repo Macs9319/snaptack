@@ -61,6 +61,7 @@ class SettingsWindow(Gtk.Window):
             self.keys = ChosenShortcuts(keys)
         self.welcome = welcome
         self.set_resizable(False)
+        self.set_keep_above(True)       # like pins, which could cover it
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("key-press-event", self.on_key)
         # Shortcuts and other settings can be changed elsewhere meanwhile.
@@ -159,8 +160,10 @@ class SettingsWindow(Gtk.Window):
         self.switches.append((button, is_on))
         details = self.text(explanation, margin_start=26)
         details.get_style_context().add_class("dim-label")
-        self.box.add(button)
-        self.box.add(details)
+        pair = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        pair.add(button)
+        pair.add(details)
+        self.box.add(pair)
         return button
 
     def add_shortcuts(self):
@@ -259,6 +262,7 @@ class SettingsWindow(Gtk.Window):
         box = Gtk.MessageDialog(
             transient_for=self, modal=True, text=question,
             message_type=Gtk.MessageType.QUESTION, secondary_text=details)
+        box.set_keep_above(True)
         box.add_button(no, Gtk.ResponseType.CANCEL)
         accept = box.add_button(yes, Gtk.ResponseType.ACCEPT)
         if destructive:
@@ -273,6 +277,7 @@ class SettingsWindow(Gtk.Window):
         """Let the user press or type a shortcut. Returns None if cancelled."""
         box = Gtk.Dialog(title=f"Shortcut for {shortcuts.COMMANDS[command]}",
                          transient_for=self, modal=True, resizable=False)
+        box.set_keep_above(True)
         box.add_button("_Cancel", Gtk.ResponseType.CANCEL)
         box.add_button("_Set shortcut", Gtk.ResponseType.ACCEPT)
         box.set_default_response(Gtk.ResponseType.ACCEPT)

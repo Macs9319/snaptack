@@ -2,5 +2,5 @@
 """Snaptack: snip, annotate and pin screenshots on the Ubuntu desktop."""
 
 __version__ = "0.1.0"
-APP_ID = "local.snaptack.App"
+APP_ID = "io.github.macs9319.Snaptack"
 APP_NAME = "Snaptack"

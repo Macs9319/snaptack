@@ -1,0 +1,39 @@
+Source: snaptack
+Section: graphics
+Priority: optional
+Maintainer: Macs9319 <Macs9319@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), dh-python, python3
+Standards-Version: 4.7.3
+Rules-Requires-Root: no
+Homepage: https://github.com/Macs9319/snaptack
+Vcs-Browser: https://github.com/Macs9319/snaptack
+Vcs-Git: https://github.com/Macs9319/snaptack.git
+
+Package: snaptack
+Architecture: all
+Depends: gir1.2-gdkpixbuf-2.0,
+         gir1.2-gstreamer-1.0,
+         gir1.2-gtk-3.0,
+         gnome-settings-daemon,
+         gnome-shell (>= 50~),
+         gstreamer1.0-pipewire,
+         gstreamer1.0-plugins-base,
+         libglib2.0-bin,
+         libgtk-3-0t64,
+         libpangocairo-1.0-0,
+         python3-cairo,
+         python3-gi,
+         xdg-desktop-portal,
+         xdg-desktop-portal-gnome,
+         xwayland,
+         ${misc:Depends},
+         ${python3:Depends}
+Recommends: gnome-shell-ubuntu-extensions
+Description: snip, annotate and pin screenshots
+ Press a key to freeze the screen, drag out a region, draw on it, then copy it,
+ save it, or pin it so that it floats above other windows. Pins come back after
+ a restart unless the user chooses otherwise.
+ .
+ Snaptack is made for Ubuntu's GNOME desktop on Wayland. It includes a small
+ GNOME Shell extension that skips the flash and shutter sound for its own
+ captures.

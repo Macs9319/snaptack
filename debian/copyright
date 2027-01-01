@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Snaptack
+Source: https://github.com/Macs9319/snaptack
+
+Files: *
+Copyright: 2026-2027 Macs9319
+License: GPL-3.0-only
+ This program is free software: you can redistribute it and/or modify it under
+ the terms of the GNU General Public License version 3, as published by the Free
+ Software Foundation. It comes with no warranty.
+ .
+ On Debian and Ubuntu systems, the full text is in
+ /usr/share/common-licenses/GPL-3.
