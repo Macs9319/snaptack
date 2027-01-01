@@ -68,7 +68,8 @@ class App(Gtk.Application):
         # The launcher script triggers these over D-Bus, which skips the cost
         # of starting a second Python process for every key press.
         for name, run in (("snip", self.snip), ("paste", self.paste),
-                          ("toggle", self.pins.toggle)):
+                          ("toggle", self.pins.toggle),
+                          ("faster-snips", lambda: self.faster.turn_on())):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, run=run: run())
             self.add_action(action)
@@ -117,10 +118,15 @@ class App(Gtk.Application):
             self.quit()
         return 0
 
-    def notify(self, title, body, kind="status"):
-        """Show a notification, replacing any earlier one of its kind."""
+    def notify(self, title, body, kind="status", button=None):
+        """Show a notification, replacing any earlier one of its kind.
+
+        button: its label and the action it starts.
+        """
         note = Gio.Notification.new(title)
         note.set_body(body)
+        if button:
+            note.add_button(*button)
         self.send_notification(kind, note)
 
     def warn_not_stored(self, reason):
@@ -197,7 +203,7 @@ class App(Gtk.Application):
                 # That image shows our own window; take a clean one.
                 self.capturing = True
                 GLib.timeout_add(
-                    400, lambda: capture.screenshot_capture(self.bus, self.on_captured) and False)
+                    400, lambda: self.faster.grab(self.on_captured) and False)
 
         def respond(_box, response):
             if response == Gtk.ResponseType.ACCEPT:
@@ -213,6 +219,7 @@ class App(Gtk.Application):
 
     def on_snipped(self, action, pixbuf, origin, scale):
         self.session = None
+        GLib.idle_add(self.faster.suggest)
         if action == "copy":
             output.copy_image(pixbuf)
         elif action == "pin":

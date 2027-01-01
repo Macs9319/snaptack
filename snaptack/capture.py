@@ -1,5 +1,6 @@
 """Screenshot capture: one image per monitor, from the desktop's portal."""
 import os
+import time
 from dataclasses import dataclass
 from urllib.parse import unquote, urlparse
 
@@ -84,13 +85,16 @@ def register(bus, then):
              None, Gio.DBusCallFlags.NONE, 6000, None, on_reply)
 
 
-def screenshot_capture(bus, done):
+def screenshot_capture(bus, done, took=lambda seconds: None):
     """Capture every monitor, then call done(shots, error_message).
 
-    shots: a MonitorShot for each monitor, or None."""
+    shots: a MonitorShot for each monitor, or None.
+    took: called just before a successful done() with the time the capture
+    needed, unless part of that may have been spent waiting for the user.
+    """
     def registered(available):
         if available:
-            _ask_portal(bus, done)
+            _ask_portal(bus, done, took)
         else:
             wake_portal(bus)
             done(None, "Ubuntu's screenshot service is not responding yet. "
@@ -139,7 +143,23 @@ class Request:
                           Gio.DBusCallFlags.NONE, -1, None, None)
 
 
-def _ask_portal(bus, done):
+def _look_up_permission(bus, allowed):
+    """Call allowed() if the user has already allowed screenshots."""
+    def on_reply(source, result):
+        try:
+            permissions = source.call_finish(result).unpack()[0]
+        except GLib.Error:      # nobody was ever asked
+            return
+        if "yes" in permissions.get(APP_ID, []):
+            allowed()
+
+    store = "org.freedesktop.impl.portal.PermissionStore"
+    bus.call(store, "/org/freedesktop/impl/portal/PermissionStore", store,
+             "Lookup", GLib.Variant("(ss)", ("screenshot", "screenshot")),
+             None, Gio.DBusCallFlags.NONE, -1, None, on_reply)
+
+
+def _ask_portal(bus, done, took):
     def answered(code, results, error):
         if code is None:
             done(None, f"The screenshot service failed: {error}")
@@ -163,7 +183,10 @@ def _ask_portal(bus, done):
                 os.unlink(filename)
             except OSError:
                 pass
-        done(split_monitors(surface), None)
+        shots = split_monitors(surface)
+        if no_dialog:
+            took(time.monotonic() - started)
+        done(shots, None)
 
     # Ask our shell extension to skip the flash and shutter sound. Calls to the
     # shell are ordered, and without the extension this simply does nothing.
@@ -173,6 +196,11 @@ def _ask_portal(bus, done):
                       Gio.DBusCallFlags.NO_AUTO_START, 500, None)
     except GLib.Error:
         pass
+    # Without a stored permission, the portal shows a dialog first. This is asked
+    # before the capture, so the answer cannot come from that dialog.
+    no_dialog = []
+    _look_up_permission(bus, lambda: no_dialog.append(True))
+    started = time.monotonic()
     Request(bus, "org.freedesktop.portal.Screenshot", "Screenshot",
             [GLib.Variant("s", "")], {"interactive": GLib.Variant("b", False)},
             answered)

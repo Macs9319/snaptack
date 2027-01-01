@@ -18,6 +18,8 @@ from .geometry import Rect
 CAST = "org.freedesktop.portal.ScreenCast"
 SESSION = "org.freedesktop.portal.Session"
 TIMEOUT_MS = 3000       # a screenshot capture is faster than waiting longer
+MAX_FAILURES = 3        # in a row, before the option turns itself off
+SLOW_SECONDS = 1        # a screenshot capture this slow is worth a suggestion
 MONITORS, HIDE_CURSOR, UNTIL_REVOKED = 1, 1, 2      # values from the portal API
 
 
@@ -259,20 +261,30 @@ class _SharedCapture:
 class FasterSnips:
     """The switch in the tray menu, and the capture that depends on it."""
     def __init__(self, bus, state, notify, changed):
-        """changed: called when `on` may have changed."""
+        """notify: called with a title, a text, and perhaps kind and button.
+        changed: called when `on` may have changed.
+        """
         self.bus, self.state = bus, state
         self.notify, self.changed = notify, changed
         self.asking = False
+        self._slow = None       # monitor setup of the last snip, if it was slow
 
     def _token(self):
         token = self.state["sharing"].get(monitor_setup())
         return token if isinstance(token, str) else ""
 
-    def _remember(self, setup, token):
-        tokens = {k: v for k, v in self.state["sharing"].items() if k != setup}
-        self.state["sharing"] = {**tokens, setup: token} if token else tokens
+    def _remember(self, setup, token, failures=0):
+        for name, value in (("sharing", token), ("failures", failures)):
+            others = {k: v for k, v in self.state[name].items() if k != setup}
+            self.state[name] = {**others, setup: value} if value else others
+        self._no_suggestion(setup)
         output.save_state(self.state)
         self.changed()
+
+    def _no_suggestion(self, *setups):
+        """The user knows the option there, so never suggest it again."""
+        known = self.state["suggested"]
+        self.state["suggested"] = known + [s for s in setups if s not in known]
 
     @property
     def on(self):
@@ -292,9 +304,16 @@ class FasterSnips:
         if self.asking:
             return
         if self.on:
-            self.state["sharing"] = {}
+            self._no_suggestion(*self.state["sharing"])
+            self.state["sharing"], self.state["failures"] = {}, {}
             output.save_state(self.state)
             self.changed()
+        else:
+            self.turn_on()
+
+    def turn_on(self):
+        """Ask for the permission, unless it is already there."""
+        if self.asking or self.on:
             return
         self.asking, setup = True, monitor_setup()
 
@@ -309,19 +328,53 @@ class FasterSnips:
     def grab(self, done):
         """Capture the desktop, then call done(shots, error_message)."""
         token, setup = self._token(), monitor_setup()
+        self._slow = None
         if not token:
-            capture.screenshot_capture(self.bus, done)
+            self._screenshot(setup, done)
             return
 
         def answered(outcome):
-            self._remember(setup, outcome.token)
-            if not outcome.token:
+            failures = 0 if outcome.shots else self._failures(setup) + 1
+            keep = outcome.token and failures < MAX_FAILURES
+            self._remember(setup, outcome.token if keep else "",
+                           failures if keep else 0)
+            if not keep:
+                reason = (f"They failed {failures} times in a row."
+                          if outcome.token else outcome.error)
                 self.notify("Faster snips were turned off",
-                            f"{outcome.error} Snips still work, only slower. "
+                            f"{reason} Snips still work, only slower. "
                             "You can turn it on again in the tray menu.")
             if outcome.shots:
                 done(outcome.shots, None)
             else:
-                capture.screenshot_capture(self.bus, done)
+                self._screenshot(setup, done)
 
         shared_capture(self.bus, token, answered)
+
+    def _failures(self, setup):
+        count = self.state["failures"].get(setup)
+        return count if isinstance(count, int) else 0
+
+    def _screenshot(self, setup, done):
+        def took(seconds):
+            if seconds > SLOW_SECONDS:
+                self._slow = setup
+
+        capture.screenshot_capture(self.bus, done, took)
+
+    def suggest(self):
+        """After a snip: mention the option if it would have been faster."""
+        setup, self._slow = self._slow, None
+        if not setup or setup != monitor_setup() or self.on or self.asking \
+                or setup in self.state["suggested"]:
+            return
+        try:
+            load_gstreamer()
+        except (ImportError, ValueError, GLib.Error):
+            return              # it cannot work on this computer
+        self._no_suggestion(setup)
+        output.save_state(self.state)
+        self.notify("Snips can appear faster",
+                    "Screenshots of these monitors are slow. Faster snips use "
+                    "screen sharing instead, which needs your permission.",
+                    kind="faster", button=("Turn on", "app.faster-snips"))

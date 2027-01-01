@@ -86,7 +86,11 @@ share: choose all of them and let it remember your choice.
 Snaptack takes one picture of each monitor and stops sharing at once. GNOME may
 briefly show its screen sharing icon, which can end up in the snip. The
 permission covers the monitors connected at that moment, so tick it again for
-another setup. If sharing fails, Snaptack uses a screenshot instead.
+another setup. If sharing fails, Snaptack uses a screenshot instead. After three
+failures in a row, *Faster snips* turns itself off for that setup.
+
+If screenshots take over a second, Snaptack suggests *Faster snips* once for each
+monitor setup.
 
 > [!WARNING]
 > Pixelated text can sometimes be reconstructed. Crop out real secrets instead.

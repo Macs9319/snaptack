@@ -1,4 +1,5 @@
 """Clipboard, file saving and remembered preferences."""
+import copy
 import json
 import os
 import stat
@@ -10,13 +11,16 @@ CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
 PINS = os.path.join(GLib.get_user_state_dir(), "snaptack", "pins")
 DEFAULTS = {"color": 0, "width": 4, "folder": "",
             "keep_pins": True, "hidden": False,
-            "sharing": {}}        # monitor setup -> screen sharing permission
+            # The next three are about shared capture, by monitor setup.
+            "sharing": {},          # setup -> screen sharing permission
+            "failures": {},         # setup -> failures in a row
+            "suggested": []}        # setups whose user knows the option
 MAX_FILE_BYTES = 200 * 1024 * 1024
 MAX_PIXELS = 100_000_000        # about 400 MB once decoded
 
 
 def load_state():
-    state = {**DEFAULTS, "sharing": {}}
+    state = copy.deepcopy(DEFAULTS)
     try:
         with open(CONFIG) as f:
             saved = json.load(f)

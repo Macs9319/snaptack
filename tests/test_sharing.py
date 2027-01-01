@@ -11,7 +11,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 
-from snaptack import output, sharing
+from gi.repository import GLib
+
+from snaptack import APP_ID, capture, output, sharing
 from snaptack.geometry import Rect
 from snaptack.sharing import FasterSnips, Outcome
 
@@ -61,12 +63,21 @@ class Switch(unittest.TestCase):
             self.tokens.append(token)
             done(self.outcomes.pop(0))
 
+        self.seconds = 0.2      # how long a screenshot capture takes
+        self.gstreamer = mock.Mock()
+
+        def screenshot(_bus, done, took):
+            if self.seconds is not None:    # None: it may have waited for the user
+                took(self.seconds)
+            done(["screenshot"], None)
+
         for target, name, value in (
                 (output, "CONFIG", os.path.join(home.name, "state.json")),
                 (sharing, "shared_capture", share),
                 (sharing, "monitor_setup", lambda: self.setup),
                 (sharing.capture, "screenshot_capture",
-                 lambda _bus, done: done(["screenshot"], None))):
+                 screenshot),
+                (sharing, "load_gstreamer", lambda: self.gstreamer())):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -119,6 +130,99 @@ class Switch(unittest.TestCase):
         self.snip()
         self.assertEqual(len(self.tokens), 2)       # did not ask again
 
+    def fail(self, token="still valid"):
+        self.outcomes.append(Outcome(None, token, "No picture."))
+        self.assertEqual(self.snip(), (["screenshot"], None))
+
+    def test_third_failure_in_a_row_turns_it_off_and_says_so_once(self):
+        self.turn_on()
+        self.fail()
+        self.restart()                      # the count survives a restart
+        self.fail()
+        self.assertTrue(self.faster.on)
+        self.notify.assert_not_called()
+        self.fail()
+        self.assertFalse(self.faster.on)
+        self.assertEqual(self.snip(), (["screenshot"], None))
+        self.notify.assert_called_once()
+        self.turn_on()                      # starts counting from zero
+        self.fail()
+        self.fail()
+        self.assertTrue(self.faster.on)
+
+    def test_success_resets_the_count(self):
+        self.turn_on()
+        for _ in range(3):
+            self.fail()
+            self.fail()
+            self.outcomes.append(Outcome(["shared"], "token"))
+            self.assertEqual(self.snip(), (["shared"], None))
+        self.assertTrue(self.faster.on)
+        self.notify.assert_not_called()
+
+    def test_failures_count_for_one_monitor_setup(self):
+        self.turn_on()
+        self.setup = "office"
+        self.turn_on()
+        self.fail()
+        self.fail()
+        self.setup = "home"
+        self.fail()
+        self.assertTrue(self.faster.on)
+        self.setup = "office"
+        self.fail()
+        self.assertFalse(self.faster.on)
+        self.setup = "home"
+        self.assertTrue(self.faster.on)
+
+    def slow_snip(self, seconds=1.5):
+        """Returns how many notifications had been shown after it."""
+        self.seconds = seconds
+        self.snip()
+        before = self.notify.call_count
+        self.faster.suggest()
+        return self.notify.call_count - before
+
+    def test_slow_capture_suggests_it_once_per_monitor_setup(self):
+        self.assertEqual(self.slow_snip(), 1)
+        self.assertEqual(self.notify.call_args.kwargs["button"],
+                         ("Turn on", "app.faster-snips"))
+        self.assertEqual(self.slow_snip(), 0)
+        self.restart()
+        self.assertEqual(self.slow_snip(), 0)
+        self.setup = "office"
+        self.assertEqual(self.slow_snip(), 1)
+
+    def test_nothing_is_shown_before_the_snip_is_finished(self):
+        self.seconds = 9
+        self.snip()
+        self.notify.assert_not_called()
+
+    def test_no_suggestion_without_a_reason(self):
+        self.assertEqual(self.slow_snip(0.9), 0)
+        self.assertEqual(self.slow_snip(None), 0)   # waited for the user
+        self.gstreamer.side_effect = ValueError("not installed")
+        self.assertEqual(self.slow_snip(), 0)
+        self.gstreamer.side_effect = None
+        self.assertEqual(self.slow_snip(), 1)       # still unknown to the user
+
+    def test_no_suggestion_to_someone_who_knows_the_option(self):
+        self.turn_on()
+        self.outcomes.append(Outcome(None, "token"))
+        self.assertEqual(self.slow_snip(), 0)       # it is on
+        self.faster.toggle()
+        self.assertEqual(self.slow_snip(), 0)       # turned off on purpose
+        self.setup = "office"
+        self.turn_on(Outcome(None, "", "Refused."))
+        self.assertEqual(self.slow_snip(), 0)
+
+    def test_turning_on_from_the_suggestion_never_turns_it_off(self):
+        self.outcomes.append(Outcome(["shared"], "token"))
+        self.faster.turn_on()
+        self.faster.turn_on()
+        self.assertTrue(self.faster.on)
+        self.assertEqual(self.tokens, [""])
+
     def test_each_monitor_setup_has_its_own_permission(self):
         self.turn_on()
         self.setup = "office"
@@ -159,6 +263,52 @@ class Switch(unittest.TestCase):
             output.save_state({**output.DEFAULTS, "sharing": saved})
             self.restart()
             self.assertFalse(self.faster.on)
+
+    def test_damaged_failure_count_starts_again(self):
+        output.save_state({**output.DEFAULTS, "sharing": {"home": "token"},
+                           "failures": {"home": "x"}})
+        self.restart()
+        self.fail()
+        self.assertTrue(self.faster.on)
+
+
+class CaptureTime(unittest.TestCase):
+    """What a screenshot capture reports as its own duration."""
+    def capture(self, permissions):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = os.path.join(folder.name, "shot.png")
+        cairo.ImageSurface(cairo.FORMAT_RGB24, 4, 3).write_to_png(path)
+        bus, done, took = mock.Mock(), mock.Mock(), mock.Mock()
+
+        def call(*args):
+            if args[3] == "Lookup":
+                args[-1](bus, permissions)
+            elif args[3] == "Register":
+                args[-1](bus, GLib.Variant("()", ()))
+
+        def finish(result):
+            if isinstance(result, GLib.Error):
+                raise result
+            return result
+
+        bus.call.side_effect, bus.call_finish.side_effect = call, finish
+        with mock.patch.object(capture, "Request") as request, \
+                mock.patch.object(capture, "split_monitors"), \
+                mock.patch.object(capture.time, "monotonic",
+                                  side_effect=[10, 12.5]):
+            capture.screenshot_capture(bus, done, took)
+            request.call_args.args[-1](0, {"uri": "file://" + path}, None)
+        done.assert_called_once()
+        return [c.args[0] for c in took.call_args_list]
+
+    def test_time_counts_only_if_no_dialog_could_appear(self):
+        def stored(answers):
+            return GLib.Variant("(a{sas}v)", (answers, GLib.Variant("y", 0)))
+        self.assertEqual(self.capture(stored({APP_ID: ["yes"]})), [2.5])
+        self.assertEqual(self.capture(stored({"other": ["yes"]})), [])
+        self.assertEqual(self.capture(stored({APP_ID: ["ask"]})), [])
+        self.assertEqual(self.capture(GLib.Error("No entry")), [])
 
 
 if __name__ == "__main__":
