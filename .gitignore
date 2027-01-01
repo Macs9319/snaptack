@@ -5,3 +5,4 @@ __pycache__/
 /debian/files
 /debian/snaptack/
 /debian/snaptack.*
+/dist/

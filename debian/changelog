@@ -1,5 +1,13 @@
-snaptack (0.1.0) UNRELEASED; urgency=medium
+snaptack (0.2.0) resolute; urgency=medium
 
-  * First package. It replaces the install script.
+  * First package. It replaces the install script and takes over its pins,
+    settings and shortcuts.
+  * New permanent app ID, so Ubuntu asks for permissions once more.
+  * Settings window for shortcuts, kept pins, Faster snips, starting at login
+    and quiet snips. It also welcomes new users, reports problems and deletes
+    all of a user's Snaptack data.
+  * Suggest Faster snips where screenshots are slow, and turn it off after
+    three failures in a row.
+  * Support Wayland sessions only.
 
- -- Macs9319 <Macs9319@users.noreply.github.com>  Fri, 01 Jan 2027 12:00:00 +0000
+ -- Macs9319 <Macs9319@users.noreply.github.com>  Fri, 01 Jan 2027 14:50:20 +0800
