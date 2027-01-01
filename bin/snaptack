@@ -1,0 +1,20 @@
+#!/bin/sh
+# Plain commands go straight to the running instance, which is much faster than
+# starting Python. If it is not running, or for anything else, start normally.
+if [ $# -eq 1 ]; then
+    case "$1" in snip|paste|toggle)
+        /usr/bin/gdbus call --session --timeout 5 --dest local.snaptack.App \
+            --object-path /local/snaptack/App \
+            --method org.gtk.Actions.Activate "$1" "[]" "{}" \
+            >/dev/null 2>&1 && exit 0 ;;
+    esac
+fi
+here=$(dirname "$(readlink -f "$0")")
+code=$here/../share/snaptack            # installed by the package
+[ -d "$code/snaptack" ] || code=$here/..    # a checkout
+# Python runs isolated (-I) so that it never imports modules from the current
+# folder, PYTHONPATH or the user's site-packages.
+exec /usr/bin/python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+import snaptack.__main__' "$code" "$@"

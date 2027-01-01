@@ -5,9 +5,12 @@ import sys
 
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
-from . import APP_ID, APP_NAME, __version__, capture, native, output, sharing, shortcuts
+from . import APP_ID, APP_NAME, __version__, capture, native, output, report, sharing
+from .desktop import PROGRAM, LoginStart, QuietExtension
 from .overlay import SnipSession
 from .pin import PinManager
+from .settings import SettingsWindow
+from .shortcuts import Shortcuts
 from .store import PinStore
 from .tray import Tray
 
@@ -48,6 +51,8 @@ class App(Gtk.Application):
                          flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
         self.session = None
         self.capturing = False
+        self.window = None      # the Settings window, while it is open
+        self.welcoming = False  # the first start, until the welcome is closed
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
@@ -57,6 +62,7 @@ class App(Gtk.Application):
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        first_start = not os.path.lexists(output.CONFIG)
         self.state = output.load_state()
         self.pins = PinManager(
             self.state,
@@ -67,34 +73,34 @@ class App(Gtk.Application):
         capture.wake_portal(self.bus)
         # The launcher script triggers these over D-Bus, which skips the cost
         # of starting a second Python process for every key press.
-        for name, run in (("snip", self.snip), ("paste", self.paste),
+        for name, run in (("snip", self.snip_from_outside), ("paste", self.paste),
                           ("toggle", self.pins.toggle),
                           ("faster-snips", lambda: self.faster.turn_on())):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, run=run: run())
             self.add_action(action)
         self.faster = sharing.FasterSnips(
-            self.bus, self.state, self.notify, lambda: self.tray.refresh())
+            self.bus, self.state, self.notify, self.refresh_settings)
+        self.shortcuts = Shortcuts(self.state, PROGRAM)
         self.tray = Tray(self.bus, [
             ("Snip", self.snip),
             ("Snip in 3 seconds", lambda: self.snip(3)),
             ("Pin clipboard", self.paste), None,
             ("Hide / show pins", self.pins.toggle),
             ("Make pins clickable again", self.pins.restore_input),
-            ("Close all pins", self.pins.close_all),
-            ("Keep pins after restart",
-             lambda: self.pins.set_keeping(not self.pins.keeping),
-             lambda: self.pins.keeping),
-            ("Faster snips (uses screen sharing)", self.faster.toggle,
-             lambda: self.faster.on), None,
+            ("Close all pins", self.pins.close_all), None,
+            ("Settings\u2026", self.show_settings),
             ("Quit", self.quit)], self.snip)
         # A permission only counts for the monitors it was given for.
         Gdk.Screen.get_default().connect(
-            "monitors-changed", lambda _screen: self.tray.refresh())
+            "monitors-changed", lambda _screen: self.refresh_settings())
         self.pins.bring_back()
         GLib.idle_add(self.faster.prepare)
         # Wait, in case the command that started Snaptack shows the pins.
         GLib.idle_add(self.remind_of_hidden_pins)
+        if first_start:
+            self.welcoming = True
+            GLib.idle_add(self.show_welcome)    # unless this is only "quit"
 
     def do_shutdown(self):
         if hasattr(self, "pins"):
@@ -107,7 +113,7 @@ class App(Gtk.Application):
         except SystemExit:      # a bad request must not stop this instance
             return 2
         if args.command == "snip":
-            self.snip(args.delay, args.image)
+            self.snip_from_outside(args.delay, args.image)
         elif args.command == "paste":
             self.paste()
         elif args.command == "pin":
@@ -140,7 +146,7 @@ class App(Gtk.Application):
             count = len(self.pins.pins)
             title, them = (("1 pin is hidden", "it") if count == 1
                            else (f"{count} pins are hidden", "them"))
-            keys = shortcuts.label("toggle")
+            keys = self.shortcuts.label("toggle")
             how = (f"Press {keys}" if keys
                    else "Choose \u201cHide / show pins\u201d in the tray menu")
             self.notify(title, f"{how} to show {them}.", "hidden")
@@ -151,6 +157,13 @@ class App(Gtk.Application):
         """Physical pixels per logical pixel, for images of unknown origin."""
         monitor = Gdk.Display.get_default().get_monitor(0)
         return float(monitor.get_scale_factor()) if monitor else 1.0
+
+    def snip_from_outside(self, delay=0, image=None):
+        """Snip for a shortcut, a command or the app's icon."""
+        if self.welcoming:      # a snip would cover the welcome
+            self.show_settings()
+        else:
+            self.snip(delay, image)
 
     def snip(self, delay=0, image=None):
         if self.session or self.capturing:
@@ -224,6 +237,53 @@ class App(Gtk.Application):
             output.copy_image(pixbuf)
         elif action == "pin":
             self.pins.add(pixbuf, origin, scale)
+
+    def show_welcome(self):
+        self.show_settings()
+        output.save_state(self.state)       # the next start is not the first
+        return False
+
+    def show_settings(self):
+        if not self.window:
+            self.window = SettingsWindow(
+                self.pins, self.faster, LoginStart(), QuietExtension(),
+                self.shortcuts, self.delete_everything, self.report_problem,
+                self.welcoming)
+            self.window.connect("destroy", self.on_settings_closed)
+        self.window.open()
+
+    def on_settings_closed(self, _window):
+        self.window, self.welcoming = None, False
+
+    def refresh_settings(self):
+        if self.window:
+            self.window.refresh()
+
+    def report_problem(self):
+        address = report.address(report.gnome_version(self.bus))
+        try:
+            Gio.AppInfo.launch_default_for_uri(address, None)
+        except GLib.Error as error:
+            output.show_error(self.window, "Could not open the browser",
+                              error.message)
+
+    def delete_everything(self):
+        """Remove all that Snaptack stored or set up for this user, and quit."""
+        problems = []
+        for remove in (self.shortcuts.remove_all,
+                       lambda: LoginStart().set(False),
+                       lambda: QuietExtension().set(False),
+                       lambda: output.delete_state(self.state),
+                       self.pins.delete_all):
+            try:
+                remove()
+            except OSError as error:
+                problems.append(str(error))
+        Gio.Settings.sync()
+        if problems:
+            output.show_error(self.window, "Some data could not be deleted",
+                              "\n".join(problems))
+        self.quit()
 
     def paste(self):
         try:

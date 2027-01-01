@@ -6,6 +6,7 @@ background thread does the writing, because encoding a large image is slow.
 import json
 import math
 import os
+import shutil
 import sys
 import threading
 from dataclasses import asdict, dataclass
@@ -62,18 +63,21 @@ class PinStore:
             os.chmod(folder, 0o700)     # pins can show private things
         except OSError as error:        # pins still work, they just won't return
             print(f"snaptack: cannot keep pins: {error}", file=sys.stderr)
-        self._changed = threading.Condition()
+        self._changed = threading.Condition()     # can be locked again inside
         self._pending = {}      # key -> (pixbuf or None, placement)
         self._failed = {}       # like _pending, but waiting for a retry
         self._unstored = set()  # pins whose last write failed
         self._reported = False
         self._keys = set()      # pins that have not been closed
         self._writing = False
+        self._deleted = False
         threading.Thread(target=self._work, daemon=True).start()
 
     def save(self, key, pixbuf, placement):
         """Store a new pin, or replace the image of an existing one."""
         with self._changed:
+            if self._deleted:
+                return
             self._keys.add(key)
             self._failed.pop(key, None)
             self._pending[key] = (pixbuf, placement)
@@ -113,6 +117,23 @@ class PinStore:
                 return
             for name in names:
                 self._delete(name)
+
+    def delete(self):
+        """Remove every stored copy and the folder, and store nothing more.
+
+        Raises OSError if something could not be removed.
+        """
+        with self._changed:
+            self._deleted = True
+            self.clear()
+            try:
+                shutil.rmtree(self._folder)
+            except FileNotFoundError:
+                pass
+        try:
+            os.rmdir(os.path.dirname(self._folder))
+        except OSError:     # never existed, or holds something else
+            pass
 
     def flush(self, timeout):
         """Wait until everything is written, trying failed pins once more.
@@ -227,7 +248,7 @@ class PinStore:
                     os.replace(path, path.removesuffix(".tmp"))
             return True
         except FileNotFoundError:
-            if os.path.isdir(self._folder):     # deleted while writing
+            if self._deleted or os.path.isdir(self._folder):    # deleted while writing
                 return False
             raise
         finally:

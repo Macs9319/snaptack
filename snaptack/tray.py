@@ -32,16 +32,12 @@ MENU_XML = """<node><interface name="com.canonical.dbusmenu">
 <method name="EventGroup"><arg type="a(isvu)" direction="in"/><arg type="ai" direction="out"/></method>
 <method name="AboutToShow"><arg type="i" direction="in"/><arg type="b" direction="out"/></method>
 <method name="AboutToShowGroup"><arg type="ai" direction="in"/><arg type="ai" direction="out"/><arg type="ai" direction="out"/></method>
-<signal name="ItemsPropertiesUpdated"><arg type="a(ia{sv})"/><arg type="a(ias)"/></signal>
 </interface></node>"""
 
 
 class Tray:
     def __init__(self, bus, entries, on_activate):
-        """entries: list of (label, callback), or None for a separator.
-
-        A third item makes a tick-box: a function that says if it is ticked.
-        """
+        """entries: list of (label, callback), or None for a separator."""
         self.bus, self.entries, self.on_activate = bus, entries, on_activate
         icons = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         self.item_props = {
@@ -86,11 +82,7 @@ class Tray:
         entry = self.entries[item_id - 1]
         if entry is None:
             return {"type": GLib.Variant("s", "separator")}
-        props = {"label": GLib.Variant("s", entry[0])}
-        if len(entry) > 2:
-            props["toggle-type"] = GLib.Variant("s", "checkmark")
-            props["toggle-state"] = GLib.Variant("i", int(entry[2]()))
-        return props
+        return {"label": GLib.Variant("s", entry[0])}
 
     def _valid(self, item_id):
         return 0 <= item_id <= len(self.entries)
@@ -102,16 +94,7 @@ class Tray:
 
     def _choose(self, item_id):
         self.entries[item_id - 1][1]()
-        self.refresh()
         return False
-
-    def refresh(self):
-        """Show the current ticks; the shell caches them until told otherwise."""
-        ticks = [(i, self._props(i)) for i, entry in enumerate(self.entries, 1)
-                 if entry and len(entry) > 2]
-        self.bus.emit_signal(
-            None, MENU_PATH, "com.canonical.dbusmenu", "ItemsPropertiesUpdated",
-            GLib.Variant("(a(ia{sv})a(ias))", (ticks, [])))
 
     def _menu_call(self, _c, _s, _p, _i, method, params, invocation):
         args = params.unpack()

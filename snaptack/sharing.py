@@ -259,7 +259,7 @@ class _SharedCapture:
 
 
 class FasterSnips:
-    """The switch in the tray menu, and the capture that depends on it."""
+    """The switch in the Settings window, and the capture that depends on it."""
     def __init__(self, bus, state, notify, changed):
         """notify: called with a title, a text, and perhaps kind and button.
         changed: called when `on` may have changed.
@@ -343,7 +343,7 @@ class FasterSnips:
                           if outcome.token else outcome.error)
                 self.notify("Faster snips were turned off",
                             f"{reason} Snips still work, only slower. "
-                            "You can turn it on again in the tray menu.")
+                            "You can turn it on again in Snaptack\u2019s settings.")
             if outcome.shots:
                 done(outcome.shots, None)
             else:

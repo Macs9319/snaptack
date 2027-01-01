@@ -11,6 +11,7 @@ CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
 PINS = os.path.join(GLib.get_user_state_dir(), "snaptack", "pins")
 DEFAULTS = {"color": 0, "width": 4, "folder": "",
             "keep_pins": True, "hidden": False,
+            "taken": [],            # shortcuts to give back, see shortcuts.py
             # The next three are about shared capture, by monitor setup.
             "sharing": {},          # setup -> screen sharing permission
             "failures": {},         # setup -> failures in a row
@@ -59,7 +60,26 @@ def load_image(path, max_bytes=None):
     return GdkPixbuf.Pixbuf.new_from_file(path)
 
 
+def delete_state(state):
+    """Remove the stored preferences, and never store these again.
+
+    Raises OSError if something could not be removed.
+    """
+    state["deleted"] = True
+    for path in (CONFIG, CONFIG + ".tmp"):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+    try:
+        os.rmdir(os.path.dirname(CONFIG))
+    except OSError:         # never existed, or holds something of the user's
+        pass
+
+
 def save_state(state):
+    if state.get("deleted"):
+        return
     try:
         os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
         # Replace the file whole: losing it would turn keeping pins back on.

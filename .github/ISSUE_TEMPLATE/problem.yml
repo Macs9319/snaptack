@@ -1,0 +1,46 @@
+name: Report a problem
+description: Something in Snaptack does not work as it should
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This report is public. Leave out anything private, and check
+        screenshots before you attach them.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repeat
+    attributes:
+      label: How can it be repeated?
+      placeholder: |
+        1. Press Ctrl+Alt+S
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: snaptack
+    attributes:
+      label: Snaptack version
+    validations:
+      required: true
+  - type: input
+    id: ubuntu
+    attributes:
+      label: Ubuntu version
+    validations:
+      required: true
+  - type: input
+    id: gnome
+    attributes:
+      label: GNOME version

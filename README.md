@@ -80,7 +80,7 @@ In the text tool, click elsewhere or press Ctrl+Enter to finish.
 
 With several or very large monitors, a snip can take a few seconds to appear,
 because GNOME compresses every screenshot. Tick *Faster snips (uses screen
-sharing)* in the tray menu to avoid that. Ubuntu then asks which monitors to
+sharing)* in the Settings window to avoid that. Ubuntu then asks which monitors to
 share: choose all of them and let it remember your choice.
 
 Snaptack takes one picture of each monitor and stops sharing at once. GNOME may
@@ -125,7 +125,7 @@ To make one pin temporary, right-click it and tick *Don't keep this pin*. Its
 stored copy is deleted at once, its border becomes dashed, and it is gone once
 Snaptack stops. Untick it to keep the pin again.
 
-To never store pins, turn off *Keep pins after restart* in the tray menu. This
+To never store pins, turn off *Keep pins after restart* in the Settings window. This
 deletes all stored copies at once. Open pins stay on screen, but they and any
 new pins are temporary. Turning it back on keeps all open pins except those with
 *Don't keep this pin* ticked.
@@ -135,6 +135,27 @@ new pins are temporary. Turning it back on keeps all open pins except those with
 > ordinary user accounts cannot open that folder. Programs you run,
 > administrators of the computer, and anyone who can read its disk directly can.
 > Close pins that show private things, or make them temporary.
+
+## Settings
+
+Choose *Settings…* in the tray menu. Changes take effect at once.
+
+| Setting | Effect |
+| --- | --- |
+| Shortcuts | Change or remove the shortcut for each action. If something else uses one, Snaptack says what, and takes it over only if you agree. It goes back when Snaptack stops using it. |
+| Keep pins after restart | See [Pins](#pins) |
+| Faster snips | See [Faster snips](#faster-snips) |
+| Start at login | Shortcuts answer faster, and pins come back by themselves |
+| Quiet snips | Skip the flash and shutter sound for Snaptack's own captures, using a small GNOME extension. Log out and back in once after first turning it on. |
+
+On the first start, the same window welcomes you. It changes no shortcuts and
+nothing else on your desktop until you choose *Start using Snaptack*.
+
+*Report a problem…* opens a form on GitHub in your browser, with the versions of
+Snaptack, Ubuntu and GNOME filled in. Nothing is sent until you submit it.
+
+*Delete all my Snaptack data…* closes all pins, deletes everything Snaptack
+stored for you, gives back shortcuts it took over, and quits.
 
 ## Command line
 

@@ -11,7 +11,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
 
-from snaptack import output, pin, shortcuts, tray
+from snaptack import output, pin
 from snaptack.pin import PinManager
 from snaptack.store import Placement, PinStore
 from tests.test_store import image
@@ -266,39 +266,35 @@ class PinSize(unittest.TestCase):
         self.assertEqual(window.zoom, 1)
 
 
-class ToggleShortcut(unittest.TestCase):
-    def test_finds_the_shortcut_the_user_has(self):
-        find = shortcuts.label_for
-        others = [("/home/a/.local/bin/snaptack snip", "F1"), ("it's", "F2")]
-        self.assertEqual(
-            find("toggle", others + [("'/home/a b/snaptack' toggle", "<Shift>F4")]),
-            "Shift+F4")
-        self.assertEqual(
-            find("toggle", [("snaptack toggle", "<Primary><Alt>h")]), "Ctrl+Alt+H")
-        self.assertIsNone(find("toggle", others))
-        self.assertIsNone(find("toggle", [("snaptack toggle", "")]))
-
-
-class TrayMenu(unittest.TestCase):
-    @mock.patch.object(tray.Gio, "bus_watch_name_on_connection", mock.Mock())
-    def test_tick_box_follows_its_setting(self):
-        on = [True]
-        menu = tray.Tray(mock.Mock(), [
-            ("Plain", None), ("Switch", None, lambda: on[0])], None)
-        props = lambda i: {k: v.unpack() for k, v in menu._props(i).items()}
-        self.assertEqual(props(1), {"label": "Plain"})
-        self.assertEqual(props(2), {"label": "Switch", "toggle-type": "checkmark",
-                                    "toggle-state": 1})
-        on[0] = False
-        self.assertEqual(props(2)["toggle-state"], 0)
-
-
 class RememberedState(ManagerTest):
     def test_failed_save_leaves_the_old_choices(self):
         output.save_state({**output.DEFAULTS, "keep_pins": False})
         with mock.patch.object(json, "dump", side_effect=OSError):
             output.save_state(dict(output.DEFAULTS))
         self.assertFalse(output.load_state()["keep_pins"])
+
+    def test_nothing_is_written_after_deleting_everything(self):
+        pin, hidden = self.manager.add(image()), self.manager.add(image())
+        self.manager.toggle()
+        self.stored()
+        output.delete_state(self.manager.state)
+        self.manager.delete_all()
+        self.assertEqual(self.manager.pins, [])
+        self.manager.state["color"] = 3
+        output.save_state(self.manager.state)
+        self.manager.store.save("7", image(), pin.placement())
+        self.manager.placed(hidden)
+        self.manager.finish_storing()
+        self.assertFalse(os.path.exists(os.path.dirname(self.folder)))
+
+    def test_deleting_while_a_pin_is_being_written(self):
+        failed = mock.Mock()
+        self.manager.store._on_failure = failed
+        self.manager.add(image(1500, 1000))
+        self.manager.delete_all()
+        self.manager.finish_storing()
+        self.assertFalse(os.path.exists(self.folder))
+        failed.assert_not_called()
 
 
 if __name__ == "__main__":

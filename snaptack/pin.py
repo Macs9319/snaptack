@@ -393,6 +393,14 @@ class PinManager:
         for pin in list(self.pins):
             pin.dismiss()
 
+    def delete_all(self):
+        """Close all pins and remove what was stored, for good.
+
+        Raises OSError if something could not be removed.
+        """
+        self.close_all()
+        self.store.delete()
+
     def paste(self, density):
         """Pin whatever is on the clipboard. Returns False if unusable.
 
