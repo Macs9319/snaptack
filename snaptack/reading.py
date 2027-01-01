@@ -12,18 +12,20 @@ from gi.repository import Gio, GLib, GObject
 PROGRAM = "tesseract"
 MAX_SECONDS = 20
 LARGE = 4_000_000       # pixels; enlarging more than this takes too long
+MAX_SIDE = 32_767       # pixels; cairo cannot hold longer images
 SURE = 50               # Tesseract gives real text about 90 and icons below 30
 MISSING = ("Reading text needs the packages tesseract-ocr and "
            "tesseract-ocr-eng. Please install them.")
 FAILED = ("Tesseract could not read the image. Check that the package "
           "tesseract-ocr-eng is installed.")
-SLOW = "Reading the text took too long. Try a smaller region."
+SLOW = "Reading the text took too long. Try a smaller image."
+TOO_LARGE = "The image is too large to read."
 
 
 def image_data(surface):
     """The image as a PPM file, enlarged because screen text is small."""
     w, h = surface.get_width(), surface.get_height()
-    factor = 2 if w * h <= LARGE else 1
+    factor = 2 if w * h <= LARGE and 2 * max(w, h) <= MAX_SIDE else 1
     w, h = w * factor, h * factor
     large = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
     ctx = cairo.Context(large)

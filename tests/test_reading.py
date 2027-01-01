@@ -95,6 +95,11 @@ class Enlarging(unittest.TestCase):
             cairo.ImageSurface(cairo.FORMAT_RGB24, 3840, 2160)).startswith(
                 b"P6\n3840 2160\n255\n"))
 
+    def test_long_images_stay_within_what_cairo_can_hold(self):
+        self.assertTrue(reading.image_data(
+            cairo.ImageSurface(cairo.FORMAT_RGB24, 20, 20000)).startswith(
+                b"P6\n20 20000\n255\n"))
+
     def test_colours_survive(self):
         surface = cairo.ImageSurface(cairo.FORMAT_RGB24, 3, 2)
         ctx = cairo.Context(surface)

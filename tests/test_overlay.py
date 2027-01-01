@@ -7,7 +7,7 @@ gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 gi.require_version("GdkX11", "3.0")
-from gi.repository import Gdk, GLib
+from gi.repository import Gdk
 
 from snaptack import app, output, overlay, reading
 from snaptack.capture import MonitorShot
@@ -124,12 +124,20 @@ class CopyText(unittest.TestCase):
 class Notification(unittest.TestCase):
     def test_it_gives_the_number_of_words_and_never_the_text(self):
         for text, body in (("secret", "1 word"), ("my\n\nsecret", "2 words")):
-            with mock.patch.object(output, "copy_text") as copy, \
-                    mock.patch.object(GLib, "idle_add"):
+            with mock.patch.object(output, "copy_text") as copy:
                 me = mock.Mock()
-                app.App.on_snipped(me, "read", text, None, 1.0)
+                app.App.on_read(me, text, None)
             copy.assert_called_once_with(text)
             me.notify.assert_called_once_with("Text copied", body)
+
+    def test_without_text_the_clipboard_does_not_change(self):
+        for result, title in ((("", None), "No text found"),
+                              ((None, "It failed."), "Could not read the text")):
+            me = mock.Mock()
+            with mock.patch.object(output, "copy_text") as copy:
+                app.App.on_read(me, *result)
+            copy.assert_not_called()
+            self.assertEqual(me.notify.call_args.args[0], title)
 
 
 if __name__ == "__main__":

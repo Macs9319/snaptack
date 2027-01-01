@@ -76,7 +76,8 @@ class App(Gtk.Application):
             self.state,
             PinStore(output.PINS, on_failure=lambda reason: GLib.idle_add(
                 self.warn_not_stored, reason)),
-            on_shown=lambda: self.withdraw_notification("hidden"))
+            on_shown=lambda: self.withdraw_notification("hidden"),
+            on_read=self.on_read)
         self.bus = self.get_dbus_connection()
         capture.wake_portal(self.bus)
         # The launcher script triggers these over D-Bus, which skips the cost
@@ -113,6 +114,7 @@ class App(Gtk.Application):
         if self.session:
             self.session.finish()       # also stops a reading under way
         if hasattr(self, "pins"):
+            self.pins.stop_reading()
             self.pins.finish_storing()
         Gtk.Application.do_shutdown(self)
 
@@ -254,10 +256,19 @@ class App(Gtk.Application):
         elif action == "pin":
             self.pins.add(result, origin, scale)
         elif action == "read":
-            output.copy_text(result)
+            self.on_read(result, None)
+
+    def on_read(self, text, error):
+        """Copy recognised text, or say why there is none."""
+        if error:
+            self.notify("Could not read the text", error)
+        elif not text:
+            self.notify("No text found", "The clipboard has not changed.")
+        else:
+            output.copy_text(text)
             # Only the amount: notifications stay in a list and can be seen
             # on the lock screen.
-            words = len(result.split())
+            words = len(text.split())
             self.notify("Text copied",
                         "1 word" if words == 1 else f"{words} words")
 
