@@ -1,4 +1,7 @@
+import errno
+import json
 import os
+import pathlib
 import stat
 import subprocess
 import sys
@@ -163,6 +166,47 @@ class KeptPins(unittest.TestCase):
             self.store.save(key, image(), replace(PLACE, raised_at=raised))
         self.assertEqual([p.key for p in self.after_restart()], ["2", "3", "1"])
 
+    def test_damaged_pins_are_skipped_and_the_others_return(self):
+        self.store.save("good", image(), PLACE)
+        self.store.flush(20)
+        png, place = (pathlib.Path(self.folder, name).read_bytes()
+                      for name in ("good.png", "good.json"))
+        changed = lambda **values: json.dumps(
+            {**json.loads(place), **values}).encode()
+        damaged = {
+            "no-image": (place, None), "empty": (b"", png),
+            "cut-off": (place[:20], png), "not-a-dict": (b"[1]", png),
+            "missing-value": (b'{"x": 1}', png), "text": (b"\xff\xfe", png),
+            "extra-value": (changed(colour=1), png),
+            "nan": (changed(x=float("nan")), png),
+            "infinite": (changed(zoom=float("inf")), png),
+            "huge-number": (changed(y=10**400), png),
+            "nested": (b"[" * 200_000, png),
+            "bad-image": (place, b"not an image"),
+            "cut-off-image": (place, png[:len(png) // 2]),
+            "empty-image": (place, b"")}
+        for key, contents in damaged.items():
+            for extension, data in zip((".json", ".png"), contents):
+                if data is not None:
+                    with open(os.path.join(self.folder, key + extension), "wb") as f:
+                        f.write(data)
+        os.mkfifo(os.path.join(self.folder, "pipe.json"))   # would block forever
+        os.mkdir(os.path.join(self.folder, "folder.json"))
+        os.mkdir(os.path.join(self.folder, "folder.tmp"))
+        self.assertEqual([p.key for p in self.after_restart()], ["good"])
+
+    def test_stored_images_have_the_usual_safety_limits(self):
+        self.store.save("1", image(), PLACE)
+        with mock.patch.object(output, "MAX_PIXELS", 11):   # it has 12
+            self.assertEqual(self.after_restart(), [])
+        os.unlink(os.path.join(self.folder, "1.png"))
+        os.mkfifo(os.path.join(self.folder, "1.png"))
+        self.assertEqual(self.after_restart(), [])
+
+    def test_unreadable_folder_does_not_stop_snaptack(self):
+        with mock.patch.object(os, "listdir", side_effect=PermissionError):
+            self.assertEqual(self.store.load(), [])
+
     def test_pin_with_a_large_file_still_returns(self):
         self.store.save("1", image(), PLACE)
         with mock.patch.object(output, "MAX_FILE_BYTES", 10):
@@ -176,3 +220,107 @@ class KeptPins(unittest.TestCase):
         store.save("1", image(), PLACE)
         self.assertTrue(store.flush(20))
         store.remove("1")
+
+
+class FullDisk(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.folder = os.path.join(home.name, "pins")
+        self.failures = []
+        self.store = PinStore(self.folder, self.failures.append)
+
+    @staticmethod
+    def full():
+        return mock.patch.object(
+            os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left"))
+
+    def stored(self):
+        self.assertTrue(self.store.flush(20))
+        return {p.key: p for p in PinStore(self.folder).load()}
+
+    def test_many_failures_are_reported_once(self):
+        with self.full():
+            for x in range(5):
+                self.store.save(str(x), image(), PLACE)
+                self.store.update("0", replace(PLACE, x=x))
+                self.assertTrue(self.store.flush(20))
+        self.assertEqual(self.failures, ["No space left"])
+
+    def test_a_new_problem_after_recovery_is_reported_again(self):
+        for _ in range(2):
+            with self.full():
+                self.store.save("1", image(), PLACE)
+                self.store.flush(20)
+            self.assertEqual(list(self.stored()), ["1"])
+        self.assertEqual(len(self.failures), 2)
+
+    def test_failure_leaves_stored_pins_undamaged(self):
+        self.store.save("1", image(), PLACE)
+        self.store.flush(20)
+        with self.full():
+            self.store.save("1", image(9, 9), replace(PLACE, x=7))
+            self.store.save("2", image(), PLACE)
+            pins = self.stored()
+        self.assertEqual(list(pins), ["1"])
+        self.assertEqual(pins["1"].placement, PLACE)
+        self.assertEqual(pins["1"].pixbuf.get_width(), 4)
+
+    def test_moving_a_pin_after_recovery_stores_its_image_too(self):
+        with self.full():
+            self.store.save("1", image(), PLACE)
+            self.store.flush(20)
+        self.store.update("1", replace(PLACE, x=7))
+        self.assertEqual(self.stored()["1"].placement.x, 7)
+
+    def test_any_success_stores_the_pins_that_failed(self):
+        with self.full():
+            self.store.save("1", image(), PLACE)
+            self.store.flush(20)
+        self.store.save("2", image(), PLACE)
+        deadline = time.monotonic() + 20
+        while len(os.listdir(self.folder)) < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(
+            {p.key for p in PinStore(self.folder).load()}, {"1", "2"})
+
+    def test_pin_closed_after_a_failure_stays_gone(self):
+        with self.full():
+            self.store.save("1", image(), PLACE)
+            self.store.save("2", image(), PLACE)
+            self.store.flush(20)
+        self.store.remove("1")
+        self.assertEqual(list(self.stored()), ["2"])
+        self.assertEqual(sorted(os.listdir(self.folder)), ["2.json", "2.png"])
+
+    def test_closing_a_pin_is_not_mistaken_for_recovery(self):
+        with self.full():
+            self.store.save("1", image(), PLACE)
+            self.store.flush(20)
+            self.store.remove("1")
+            self.store.save("2", image(2000, 2000), PLACE)
+            time.sleep(0.02)                    # closed while being encoded
+            self.store.remove("2")
+            self.store.flush(20)
+            self.store.save("3", image(), PLACE)
+            self.store.flush(20)
+        self.assertEqual(len(self.failures), 1)
+
+    def test_closing_a_pin_retries_the_others(self):
+        self.store.save("1", image(), PLACE)
+        self.store.flush(20)
+        with self.full():
+            self.store.save("2", image(), PLACE)
+            self.store.flush(20)
+        self.store.remove("1")                  # may have freed enough space
+        deadline = time.monotonic() + 20
+        while len(os.listdir(self.folder)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual([p.key for p in PinStore(self.folder).load()], ["2"])
+
+    def test_unexpected_errors_do_not_end_storing(self):
+        with mock.patch.object(json, "dumps", side_effect=RuntimeError("odd")):
+            self.store.save("1", image(), PLACE)
+            self.assertTrue(self.store.flush(20))
+        self.assertEqual(self.failures, [""])
+        self.assertEqual(list(self.stored()), ["1"])

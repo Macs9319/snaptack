@@ -59,7 +59,9 @@ class App(Gtk.Application):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.state = output.load_state()
         self.pins = PinManager(
-            self.state, PinStore(output.PINS),
+            self.state,
+            PinStore(output.PINS, on_failure=lambda reason: GLib.idle_add(
+                self.warn_not_stored, reason)),
             on_shown=lambda: self.withdraw_notification("hidden"))
         self.bus = self.get_dbus_connection()
         capture.wake_portal(self.bus)
@@ -112,6 +114,12 @@ class App(Gtk.Application):
         note = Gio.Notification.new(title)
         note.set_body(body)
         self.send_notification(kind, note)
+
+    def warn_not_stored(self, reason):
+        self.notify("Pins cannot be stored",
+                    "They stay on screen, but may be lost when Snaptack stops."
+                    + (f"\n{reason}." if reason else ""), "storing")
+        return False
 
     def remind_of_hidden_pins(self):
         if self.pins.hidden:

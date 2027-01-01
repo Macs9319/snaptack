@@ -4,6 +4,7 @@ Logging out gives no warning, so every change is written as it happens. A
 background thread does the writing, because encoding a large image is slow.
 """
 import json
+import math
 import os
 import sys
 import threading
@@ -15,6 +16,7 @@ from . import output
 
 # Any image small enough to pin must fit, however badly it compresses.
 MAX_IMAGE_BYTES = 2 * 4 * output.MAX_PIXELS
+MAX_PLACEMENT_BYTES = 4096
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,18 @@ class Placement:
     density: float      # image pixels per logical pixel at 100% zoom
     raised_at: float    # when the pin last came to the front, in Unix time
 
+    @classmethod
+    def read(cls, path):
+        """Load a stored placement, or raise an error if it is damaged."""
+        if not os.path.isfile(path):        # opening a pipe would block forever
+            raise ValueError(f"{path} is not a regular file")
+        with open(path, "rb") as f:
+            values = json.loads(f.read(MAX_PLACEMENT_BYTES))
+        placement = cls(**{k: float(v) for k, v in values.items()})
+        if not all(map(math.isfinite, asdict(placement).values())):
+            raise ValueError(f"{path} has an impossible number")
+        return placement
+
 
 @dataclass(frozen=True)
 class KeptPin:
@@ -36,8 +50,13 @@ class KeptPin:
 
 
 class PinStore:
-    def __init__(self, folder):
-        self._folder = folder
+    def __init__(self, folder, on_failure=lambda reason: None):
+        """on_failure: called from another thread when storing stops working,
+        with the system's reason, such as "No space left on device", or "".
+
+        It is not called again until everything has been stored.
+        """
+        self._folder, self._on_failure = folder, on_failure
         try:
             os.makedirs(folder, exist_ok=True)
             os.chmod(folder, 0o700)     # pins can show private things
@@ -45,6 +64,9 @@ class PinStore:
             print(f"snaptack: cannot keep pins: {error}", file=sys.stderr)
         self._changed = threading.Condition()
         self._pending = {}      # key -> (pixbuf or None, placement)
+        self._failed = {}       # like _pending, but waiting for a retry
+        self._unstored = set()  # pins whose last write failed
+        self._reported = False
         self._keys = set()      # pins that have not been closed
         self._writing = False
         threading.Thread(target=self._work, daemon=True).start()
@@ -53,6 +75,7 @@ class PinStore:
         """Store a new pin, or replace the image of an existing one."""
         with self._changed:
             self._keys.add(key)
+            self._failed.pop(key, None)
             self._pending[key] = (pixbuf, placement)
             self._changed.notify_all()
 
@@ -61,7 +84,9 @@ class PinStore:
         with self._changed:
             if key not in self._keys:
                 return
-            pixbuf = self._pending.get(key, (None, None))[0]
+            # Include an image that is still waiting or could not be stored.
+            waiting = self._failed.pop(key, None) or self._pending.get(key)
+            pixbuf = waiting[0] if waiting else None
             self._pending[key] = (pixbuf, placement)
             self._changed.notify_all()
 
@@ -69,15 +94,19 @@ class PinStore:
         """Delete a pin's stored copy now, even if it is being written."""
         with self._changed:
             self._keys.discard(key)
-            self._pending.pop(key, None)
+            for waiting in (self._pending, self._failed):
+                waiting.pop(key, None)
+            self._unstored.discard(key)
             for extension in (".json", ".png", ".json.tmp", ".png.tmp"):
                 self._delete(key + extension)
+            self._retry()       # there may be enough space now
 
     def clear(self):
         """Delete every stored copy now, including any that did not load."""
         with self._changed:
-            self._keys.clear()
-            self._pending.clear()
+            for known in (self._keys, self._pending, self._failed,
+                          self._unstored):
+                known.clear()
             try:
                 names = os.listdir(self._folder)
             except OSError:         # no usable folder, so nothing is stored
@@ -86,43 +115,46 @@ class PinStore:
                 self._delete(name)
 
     def flush(self, timeout):
-        """Wait until everything is on disk. Returns False on timeout."""
+        """Wait until everything is written, trying failed pins once more.
+
+        Returns False on timeout.
+        """
         with self._changed:
+            self._retry()
             return self._changed.wait_for(
                 lambda: not self._pending and not self._writing, timeout)
 
     def load(self):
         """Return the kept pins, the one in front last."""
-        if not os.path.isdir(self._folder):
+        try:
+            names = set(os.listdir(self._folder))
+        except OSError as error:
+            print(f"snaptack: cannot read kept pins: {error}", file=sys.stderr)
             return []
-        self._delete_leftovers()
+        self._delete_leftovers(names)
         pins = []
-        for name in os.listdir(self._folder):
+        for name in names:
             key, extension = os.path.splitext(name)
             if extension != ".json":
                 continue
             try:
-                with open(self._path(name)) as f:
-                    placement = Placement(**{
-                        k: float(v) for k, v in json.load(f).items()})
+                placement = Placement.read(self._path(name))
                 pixbuf = output.load_image(
                     self._path(key + ".png"), MAX_IMAGE_BYTES)
-            except (OSError, ValueError, TypeError, AttributeError,
-                    GLib.Error) as error:
+            except Exception as error:      # damage can show up in any way
                 print(f"snaptack: skipped a kept pin: {error}", file=sys.stderr)
                 continue
             self._keys.add(key)
             pins.append(KeptPin(key, pixbuf, placement))
         return sorted(pins, key=lambda pin: pin.placement.raised_at)
 
-    def _delete_leftovers(self):
+    def _delete_leftovers(self, names):
         """Remove files of pins that were never completely stored."""
-        names = set(os.listdir(self._folder))
         for name in names:
             key, extension = os.path.splitext(name)
             if extension == ".tmp" or (
                     extension == ".png" and key + ".json" not in names):
-                os.unlink(self._path(name))
+                self._delete(name)
 
     def _path(self, name):
         return os.path.join(self._folder, name)
@@ -133,15 +165,43 @@ class PinStore:
                 self._changed.wait_for(lambda: self._pending)
                 key, (pixbuf, placement) = self._pending.popitem()
                 self._writing = True
+            stored, failure = False, None
             try:
-                self._write(key, pixbuf, placement)
-            except (OSError, GLib.Error) as error:
+                stored = self._write(key, pixbuf, placement)
+            except Exception as error:      # one bad pin must not end storing
                 print(f"snaptack: could not store a kept pin: {error}", file=sys.stderr)
+                failure = error
+            with self._changed:
+                report = failure and not self._reported
+                if failure:
+                    self._reported = True
+                    self._keep_for_retry(key, pixbuf, placement)
+                elif stored:
+                    self._unstored.discard(key)
+                    self._reported = self._reported and bool(self._unstored)
+                    self._retry()       # the problem may be over
+            if report:
+                self._on_failure(getattr(failure, "strerror", None) or "")
             with self._changed:
                 self._writing = False
                 self._changed.notify_all()
 
+    def _keep_for_retry(self, key, pixbuf, placement):
+        if key not in self._keys:       # closed meanwhile
+            return
+        self._unstored.add(key)
+        if key not in self._pending:
+            self._failed[key] = (pixbuf, placement)
+        elif self._pending[key][0] is None:     # moved meanwhile
+            self._pending[key] = (pixbuf, self._pending[key][1])
+
+    def _retry(self):
+        self._pending.update(self._failed)
+        self._failed.clear()
+        self._changed.notify_all()
+
     def _write(self, key, pixbuf, placement):
+        """Returns False if the pin was deleted meanwhile."""
         files = {".json": json.dumps(asdict(placement)).encode()}
         if pixbuf:
             _ok, data = pixbuf.save_to_bufferv("png", ["compression"], ["1"])
@@ -154,7 +214,7 @@ class PinStore:
         try:
             with self._changed:
                 if key not in self._keys:       # deleted while encoding
-                    return
+                    return False
                 for path in unfinished:
                     open(path, "wb", opener=opener).close()
             for path, data in unfinished.items():
@@ -165,9 +225,10 @@ class PinStore:
             with self._changed:
                 for path in unfinished:
                     os.replace(path, path.removesuffix(".tmp"))
+            return True
         except FileNotFoundError:
             if os.path.isdir(self._folder):     # deleted while writing
-                return
+                return False
             raise
         finally:
             for extension in files:

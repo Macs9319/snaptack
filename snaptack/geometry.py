@@ -1,7 +1,8 @@
-"""Selection rectangle maths, in image pixels."""
+"""Rectangle maths for selections (image pixels) and pins (logical pixels)."""
 from dataclasses import dataclass
 
 HANDLES = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
+REACH = 10      # a pin showing less than this is too hard to grab
 
 
 @dataclass(frozen=True)
@@ -59,3 +60,26 @@ class Rect:
             if abs(hx - x) <= reach and abs(hy - y) <= reach:
                 return name
         return None
+
+
+def on_screen(pin, screens):
+    """Return where to put a pin so that the user can reach it.
+
+    screens: the Rect of each screen without its top bar or dock. A pin that is
+    already on a screen stays where it is.
+    """
+    def showing(screen):
+        return (min(pin.right, screen.right) - max(pin.x, screen.x),
+                min(pin.bottom, screen.bottom) - max(pin.y, screen.y))
+
+    def distance(screen):
+        return sum(max(0, -overlap) ** 2 for overlap in showing(screen))
+
+    if not screens or any(
+            w >= min(REACH, pin.w) and h >= min(REACH, pin.h)
+            for w, h in map(showing, screens)):
+        return pin.x, pin.y
+    nearest = min(screens, key=distance)
+    # If it does not fit, the top-left corner is what stays visible.
+    return (max(nearest.x, min(pin.x, nearest.right - pin.w)),
+            max(nearest.y, min(pin.y, nearest.bottom - pin.h)))

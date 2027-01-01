@@ -99,7 +99,11 @@ tray menu to get it back.
 Pins come back where you left them after you quit Snaptack, log out or restart.
 Click-through is switched off when they return. Closing a pin deletes its stored
 copy. Pins that were hidden return hidden, and a notification tells you which
-shortcut shows them.
+shortcut shows them. A pin from a monitor that is no longer connected moves onto
+the nearest screen and stays there.
+
+If pins cannot be stored, for example because the disk is full, a notification
+says so. They stay on screen, and Snaptack tries again at the next change.
 
 To make one pin temporary, right-click it and tick *Don't keep this pin*. Its
 stored copy is deleted at once, its border becomes dashed, and it is gone once

@@ -1,13 +1,18 @@
 """Pinned images: small always-on-top windows."""
+import sys
 import time
+from dataclasses import replace
 
 import cairo
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
 
 from . import native, output
+from .geometry import Rect, on_screen
 from .store import Placement
 
 BORDER = 1
+MAX_SIDE = 32_000   # screen pixels; neither cairo nor X11 can go beyond 32767
+APPEAR_MS = 300     # give the window manager this long to place a window
 SETTLE_MS = 250     # store a pin once it has stopped changing for this long
 
 
@@ -46,29 +51,48 @@ class Pin(Gtk.Window):
         self.connect("focus-in-event", self.on_raised)
         self.connect("delete-event", lambda *_: self.dismiss() or True)
         if returning:
-            position = returning.x, returning.y
             self.density = max(0.1, min(10, returning.density))
             self.raised_at = returning.raised_at
             self.set_zoom(returning.zoom)
             self.fade_to(returning.opacity)
+            # Its monitor may be gone.
+            w, h = self.logical_size()
+            x, y = on_screen(
+                Rect(round(returning.x) - BORDER, round(returning.y) - BORDER,
+                     w + 2 * BORDER, h + 2 * BORDER), connected_screens())
+            self.returned_to = x + BORDER, y + BORDER
         else:
-            self.refresh()
+            self.set_zoom(1.0)
         self.image.show()
+        if returning:
+            self.set_focus_on_map(False)    # don't take the focus at login
+            if manager.hidden:
+                self.hidden_position = x, y
+            else:
+                self.show_at(x, y)
+            return
         if position:
             self.move(round(position[0]) - BORDER, round(position[1]) - BORDER)
         else:
             self.set_position(Gtk.WindowPosition.CENTER)
-        if returning:       # don't take the keyboard focus at login
-            self.set_focus_on_map(False)
-            if manager.hidden:
-                self.hidden_position = (round(position[0]) - BORDER,
-                                        round(position[1]) - BORDER)
-            else:
-                self.show()
-            return
         self.realize()
         # A current timestamp puts the new pin above the existing ones.
         self.present_with_time(GdkX11.x11_get_server_time(self.get_window()))
+
+    def show_at(self, x, y):
+        """Show the pin exactly there, even if it is partly off the screen.
+
+        GNOME pushes windows that appear fully inside the screen, except docks,
+        so be a dock until it has placed the window.
+        """
+        self.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.move(x, y)
+        self.show()
+        GLib.timeout_add(APPEAR_MS, self._appeared)
+
+    def _appeared(self):
+        self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        return False
 
     def placement(self):
         """Where the image is, which is BORDER inside the window."""
@@ -121,7 +145,9 @@ class Pin(Gtk.Window):
         longest = max(self.pixbuf.get_width(), self.pixbuf.get_height())
         # Keep the window between 24 and 4000 logical pixels.
         low, high = 24 * self.density / longest, 4000 * self.density / longest
-        self.zoom = max(min(low, 1), min(max(high, 1), min(zoom, 8)))
+        zoom = max(min(low, 1), min(max(high, 1), min(zoom, 8)))
+        largest = MAX_SIDE / self.get_scale_factor() * self.density / longest
+        self.zoom = min(zoom, largest)
         self.refresh()
         self.manager.placed(self)
 
@@ -237,6 +263,14 @@ ARROW_KEYS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0),
               Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
 
 
+def connected_screens():
+    """The Rect of each monitor without its top bar or dock."""
+    display = Gdk.Display.get_default()
+    monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+    return [Rect(area.x, area.y, area.width, area.height)
+            for area in (monitor.get_workarea() for monitor in monitors)]
+
+
 class PinManager:
     def __init__(self, state, store, on_shown=lambda: None):
         """on_shown: called when hidden pins are shown again."""
@@ -291,8 +325,15 @@ class PinManager:
         if not self.keeping:
             self.store.clear()      # in case it stopped before deleting them
         for kept in self.store.load():
-            self.pins.append(Pin(self, kept.key, kept.pixbuf,
-                                 returning=kept.placement))
+            try:
+                pin = Pin(self, kept.key, kept.pixbuf, returning=kept.placement)
+            except Exception as error:      # the others must still return
+                print(f"snaptack: skipped a kept pin: {error}", file=sys.stderr)
+                continue
+            self.pins.append(pin)
+            x, y = pin.returned_to
+            if (x, y) != (kept.placement.x, kept.placement.y):
+                self.store.update(kept.key, replace(kept.placement, x=x, y=y))
         self._remember("hidden", self.hidden and bool(self.pins))
 
     def placed(self, pin):
@@ -340,8 +381,7 @@ class PinManager:
                 pin.hide()
             else:
                 position, pin.hidden_position = pin.hidden_position, None
-                pin.show()
-                pin.move(*position)
+                pin.show_at(*position)
         if was_hidden:
             self.on_shown()
 

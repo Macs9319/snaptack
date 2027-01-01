@@ -15,7 +15,7 @@ gi.require_version("Gdk", "3.0")
 
 from install import normal
 from snaptack import native, output
-from snaptack.geometry import Rect
+from snaptack.geometry import Rect, on_screen
 from snaptack.shapes import Shape, render
 
 
@@ -56,6 +56,38 @@ class Geometry(unittest.TestCase):
         self.assertEqual(r.handle_at(30, 20, 3), "e")
         self.assertEqual(r.handle_at(11, 9, 3), "nw")
         self.assertIsNone(r.handle_at(20, 20, 3))
+
+
+class OnScreen(unittest.TestCase):
+    """Two screens side by side; the left one has a 30 px bar at the top."""
+    LEFT = Rect(0, 30, 1000, 770)
+    RIGHT = Rect(1000, 0, 1000, 800)
+
+    def test_pin_on_a_connected_screen_does_not_move(self):
+        for x, y in ((10, 50), (950, 50), (1500, 700), (-80, 50), (10, 0)):
+            self.assertEqual(
+                on_screen(Rect(x, y, 100, 100), [self.LEFT, self.RIGHT]), (x, y))
+
+    def test_pin_from_a_missing_screen_moves_fully_inside_the_nearest(self):
+        for start, end in (((1500, 300), (900, 300)),       # was on the right
+                           ((-700, -900), (0, 30)),         # above and left
+                           ((400, 5000), (400, 700)),
+                           ((995, 300), (900, 300)),        # a sliver is left
+                           ((400, -75), (400, 30))):        # behind the bar
+            self.assertEqual(
+                on_screen(Rect(*start, 100, 100), [self.LEFT]), end)
+        for order in ([self.LEFT, self.RIGHT], [self.RIGHT, self.LEFT]):
+            self.assertEqual(
+                on_screen(Rect(2500, 300, 100, 100), order), (1900, 300))
+            self.assertEqual(
+                on_screen(Rect(-500, 300, 100, 100), order), (0, 300))
+
+    def test_pin_larger_than_the_screen_shows_its_top_left_corner(self):
+        self.assertEqual(
+            on_screen(Rect(1500, 900, 3000, 2000), [self.LEFT]), (0, 30))
+
+    def test_no_screens(self):
+        self.assertEqual(on_screen(Rect(5, 6, 10, 10), []), (5, 6))
 
 
 class Rendering(unittest.TestCase):

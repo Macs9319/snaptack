@@ -16,16 +16,27 @@ from snaptack.pin import PinManager
 from snaptack.store import Placement, PinStore
 from tests.test_store import image
 
+RealPin = pin.Pin
+
 
 class Window:
     """Stands in for a pin's window, so that tests do not need a screen."""
+    largest_x = None        # a smaller screen moves returning pins left
+    broken = None           # key of a pin that fails to appear
+
     def __init__(self, manager, key, pixbuf, position=None, density=1.0,
                  returning=None):
+        if key == self.broken:
+            raise ValueError("cannot be drawn")
         self.manager, self.key, self.pixbuf = manager, key, pixbuf
         self.marked_temporary = False
         self.position = position or (0, 0)
         if returning:
             self.position = returning.x, returning.y
+        if self.largest_x is not None:
+            self.position = min(self.position[0], self.largest_x), \
+                self.position[1]
+        self.returned_to = self.position
         self.hidden_position = self.position if manager.hidden else None
         self.visible = self.was_visible = not manager.hidden
 
@@ -42,7 +53,8 @@ class Window:
     def move(self, x, y):
         self.position = x, y
 
-    def show(self):
+    def show_at(self, x, y):
+        self.move(x, y)
         self.visible = self.was_visible = True
 
     def hide(self):
@@ -64,6 +76,7 @@ class ManagerTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.start()
+        self.addCleanup(lambda: self.manager.finish_storing())
 
     def start(self):
         self.manager = PinManager(output.load_state(), PinStore(self.folder))
@@ -209,6 +222,48 @@ class HiddenPins(ManagerTest):
         self.manager.close_all()
         self.manager.on_shown.assert_called_once_with()
         self.assertFalse(self.manager.hidden)
+
+
+class MissingMonitor(ManagerTest):
+    def test_new_position_is_kept_when_the_monitor_comes_back(self):
+        for hidden in (False, True):
+            with self.subTest(hidden=hidden):
+                self.manager.close_all()
+                self.manager.add(image(), (1500, 40))
+                if hidden:
+                    self.manager.toggle()
+                with mock.patch.object(Window, "largest_x", 900):
+                    self.restart()
+                self.restart()
+                [back] = self.manager.pins
+                self.assertEqual(back.position, (900, 40))
+
+
+class DamagedPins(ManagerTest):
+    def test_pin_that_cannot_be_shown_does_not_stop_the_others(self):
+        first, bad, last = (self.manager.add(image()) for _ in range(3))
+        with mock.patch.object(Window, "broken", bad.key):
+            self.restart()
+        self.assertEqual([p.key for p in self.manager.pins], [first.key, last.key])
+
+
+class PinSize(unittest.TestCase):
+    def test_every_zoom_can_be_drawn(self):
+        for width, height, density, zoom, scale in (
+                (3840, 1080, 0.1, 1, 1), (20_000, 10, 1, 1, 2),
+                (10, 90_000, 1, 8, 3), (4, 3, 10, 0, 1), (4, 3, 0.1, 8, 2)):
+            with self.subTest(width=width, density=density, scale=scale):
+                window = mock.Mock(density=density, pixbuf=image(width, height))
+                window.get_scale_factor.return_value = scale
+                RealPin.set_zoom(window, zoom)
+                longest = max(RealPin.logical_size(window))
+                self.assertLess((longest + 2) * scale, 32767)
+
+    def test_usual_zooms_are_exact(self):
+        window = mock.Mock(density=1, pixbuf=image(5000, 100))
+        window.get_scale_factor.return_value = 1
+        RealPin.set_zoom(window, 1)
+        self.assertEqual(window.zoom, 1)
 
 
 class ToggleShortcut(unittest.TestCase):
