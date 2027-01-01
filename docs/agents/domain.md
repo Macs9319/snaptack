@@ -6,8 +6,8 @@ Snaptack is a single-context repository:
 - `docs/adr/` holds architecture decision records, such as
   `0001-capture-through-the-portal.md`.
 
-Neither exists yet. `/domain-modeling` creates them when a term or decision is
-settled, so do not report them as missing or offer to create them up front.
+`/domain-modeling` adds to them when a term or decision is settled. If either is
+missing, do not report it or offer to create it up front.
 
 ## When working in this repository
 
