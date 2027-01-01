@@ -17,7 +17,10 @@ CUSTOM = MEDIA + ".custom-keybinding"
 CUSTOM_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
 SCHEMAS = (MEDIA, "org.gnome.shell.keybindings", "org.gnome.mutter.keybindings",
            "org.gnome.mutter.wayland.keybindings",
-           "org.gnome.desktop.wm.keybindings")
+           "org.gnome.desktop.wm.keybindings",
+           # Extensions that Ubuntu turns on by default.
+           "org.gnome.shell.extensions.dash-to-dock",
+           "org.gnome.shell.extensions.tiling-assistant")
 COMMANDS = {"snip": "Snip", "paste": "Pin clipboard",
             "toggle": "Hide or show pins"}
 DEFAULTS = {"snip": "<Control><Alt>s", "paste": "<Control><Alt>v",
@@ -80,7 +83,7 @@ def checked(accel):
 
 
 @dataclass(frozen=True)
-class User:
+class Conflict:
     """Something that already uses a shortcut."""
     settings: Gio.Settings
     key: str
@@ -148,7 +151,7 @@ class Shortcuts:
         """The command's shortcuts as the user should see them, or ""."""
         return " or ".join(map(label, self.current(command)))
 
-    def users_of(self, accel, command=None):
+    def conflicts(self, accel, command=None):
         """Everything that uses a shortcut, apart from that command itself."""
         found = []
         for schema in SCHEMAS:
@@ -159,12 +162,12 @@ class Shortcuts:
                         and key != "custom-keybindings" \
                         and any(normal(a) == normal(accel) for a in value.unpack()):
                     summary = s.props.settings_schema.get_key(key).get_summary()
-                    found.append(User(s, key, summary or key, False))
+                    found.append(Conflict(s, key, summary or key, False))
         for entry in self._custom():
             arguments = self._arguments(entry)
             if normal(entry.get_string("binding")) == normal(accel) \
                     and (command is None or arguments != [command]):
-                found.append(User(entry, "binding",
+                found.append(Conflict(entry, "binding",
                                   entry.get_string("name") or "a custom shortcut",
                                   arguments is not None))
         return found
@@ -176,10 +179,12 @@ class Shortcuts:
         were taken over and are no longer needed go back to their earlier use.
         """
         if accel:
-            self._take(self.users_of(accel, command), accel)
+            self._take(self.conflicts(accel, command), accel)
         entries = list(self._entries(command))
         if accel:
             entry = entries.pop(0) if entries else self._create(command)
+            # It may have been made for another copy, which can be gone.
+            entry.set_string("command", self._line(command))
             entry.set_string("binding", accel)
         self._delete(entries)
         self._give_back()
@@ -200,14 +205,16 @@ class Shortcuts:
         for entry in self._entries():
             program, *arguments = shlex.split(entry.get_string("command"))
             if program == old_program:
-                entry.set_string("command", shlex.join([self.program, *arguments]))
+                entry.set_string("command", self._line(*arguments))
         self._give_back()
+
+    def _line(self, *arguments):
+        return shlex.join([self.program, *arguments])
 
     def _create(self, command):
         path = f"{CUSTOM_PATH}snaptack-{command}/"
         entry = self._open(CUSTOM, path)
         entry.set_string("name", f"Snaptack: {COMMANDS[command]}")
-        entry.set_string("command", f"{shlex.quote(self.program)} {command}")
         media = self._open(MEDIA)
         paths = media.get_strv("custom-keybindings")
         if path not in paths:
@@ -227,21 +234,21 @@ class Shortcuts:
 
     def _take(self, users, accel):
         changes = []
-        for user in users:
-            value = user.settings.get_value(user.key)
+        for other in users:
+            value = other.settings.get_value(other.key)
             if value.get_type_string() == "as":
                 old = value.unpack()
                 new = [a for a in old if normal(a) != normal(accel)]
                 place = [normal(a) for a in old].index(normal(accel))
                 spelling = old[place]
-                changes.append((user.settings.set_strv, user.key, new))
+                changes.append((other.settings.set_strv, other.key, new))
             else:
                 place, spelling = 0, value.unpack()
-                changes.append((user.settings.set_string, user.key, ""))
-            if not user.ours:
+                changes.append((other.settings.set_string, other.key, ""))
+            if not other.ours:
                 self.state["taken"] = self.state["taken"] + [
-                    [user.settings.props.schema_id, user.settings.props.path,
-                     user.key, spelling, place]]
+                    [other.settings.props.schema_id, other.settings.props.path,
+                     other.key, spelling, place]]
         # Remember first, so that stopping halfway loses nothing.
         output.save_state(self.state)
         for change, key, value in changes:
@@ -263,7 +270,7 @@ class Shortcuts:
             else:
                 free.setdefault(wanted, []).append(record)
         for records in free.values():
-            if not self.users_of(records[0][3]):    # not in use again meanwhile
+            if not self.conflicts(records[0][3]):    # not in use again meanwhile
                 for record in records:
                     self._restore(*record)
         if keep != self.state["taken"]:

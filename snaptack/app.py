@@ -68,9 +68,10 @@ class App(Gtk.Application):
         self.shortcuts = Shortcuts(self.state, PROGRAM)
         script = ScriptInstall()
         if PACKAGED and script.found:
-            script.replace(self.state, self.shortcuts, LoginStart(), QuietExtension())
             first_start = False
-            GLib.idle_add(self.explain_replacement)
+            if script.replace(self.state, self.shortcuts, LoginStart(),
+                              QuietExtension()):
+                GLib.idle_add(self.explain_replacement)
         self.pins = PinManager(
             self.state,
             PinStore(output.PINS, on_failure=lambda reason: GLib.idle_add(

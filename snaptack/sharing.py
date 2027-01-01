@@ -33,7 +33,7 @@ class Outcome:
 def monitor_setup():
     """Describe the connected monitors; each setup needs its own permission."""
     return " ".join(f"{m.get_model()}:{r.x},{r.y},{r.w}x{r.h}"
-                    for m, r in zip(_monitors(), _areas()))
+                    for m, r in zip(_monitors(), _geometries()))
 
 
 def _monitors():
@@ -41,7 +41,7 @@ def _monitors():
     return [display.get_monitor(i) for i in range(display.get_n_monitors())]
 
 
-def _areas():
+def _geometries():
     return [Rect(g.x, g.y, g.width, g.height)
             for g in (m.get_geometry() for m in _monitors())]
 
@@ -100,7 +100,7 @@ class _SharedCapture:
         self.timer = 0
         self.finished = threading.Event()
         self.pictures = {}      # monitor index -> surface
-        self.monitors = _areas()
+        self.monitors = _geometries()
         self.new_token = token      # stays valid until the portal has used it
 
     def begin(self):
@@ -262,7 +262,7 @@ class FasterSnips:
     """The switch in the Settings window, and the capture that depends on it."""
     def __init__(self, bus, state, notify, changed):
         """notify: called with a title, a text, and perhaps kind and button.
-        changed: called when `on` may have changed.
+        changed: called when `on` or `asking` may have changed.
         """
         self.bus, self.state = bus, state
         self.notify, self.changed = notify, changed
@@ -316,6 +316,7 @@ class FasterSnips:
         if self.asking or self.on:
             return
         self.asking, setup = True, monitor_setup()
+        self.changed()
 
         def answered(outcome):
             self.asking = False

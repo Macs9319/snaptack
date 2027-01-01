@@ -61,6 +61,7 @@ class ScriptInstall:
         """Carry over what the user set up, then remove the old copy.
 
         The code goes last, so that an interrupted attempt is repeated.
+        Returns False if something could not be removed.
         """
         shortcuts.adopt(str(self.launcher), self._taken(shortcuts))
         output.save_state(state)
@@ -76,6 +77,8 @@ class ScriptInstall:
                     shutil.rmtree(folder)
         except OSError as error:        # tried again at the next start
             print(f"snaptack: could not remove the old copy: {error}", file=sys.stderr)
+            return False
+        return True
 
     def _taken(self, shortcuts):
         """What the old copy took over, one shortcut at a time.

@@ -191,8 +191,8 @@ def _ask_portal(bus, done, took):
     # Ask our shell extension to skip the flash and shutter sound. Calls to the
     # shell are ordered, and without the extension this simply does nothing.
     try:
-        bus.call_sync("org.gnome.Shell", "/io/github/macs9319/Snaptack/Quiet",
-                      "io.github.macs9319.Snaptack.Quiet", "QuietNext", None, None,
+        bus.call_sync("org.gnome.Shell", f"/{APP_ID.replace('.', '/')}/Quiet",
+                      f"{APP_ID}.Quiet", "QuietNext", None, None,
                       Gio.DBusCallFlags.NO_AUTO_START, 500, None)
     except GLib.Error:
         pass

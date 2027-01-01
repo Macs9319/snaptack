@@ -41,12 +41,12 @@ class Replacing(Memory):
         self.restart()
 
     def replace(self):
-        self.old.replace(self.shortcuts.state, self.shortcuts, self.login,
+        return self.old.replace(self.shortcuts.state, self.shortcuts, self.login,
                          self.quiet)
 
     def test_everything_carries_over_and_nothing_old_remains(self):
         self.assertTrue(self.old.found)
-        self.replace()
+        self.assertTrue(self.replace())
         self.assertFalse(self.old.found)
         left = [p for p in self.home.rglob("*")
                 if p.name in ("snaptack", APP_ID, OLD_EXTENSION)

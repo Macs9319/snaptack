@@ -175,7 +175,7 @@ class Switch(unittest.TestCase):
         self.setup = "home"
         self.assertTrue(self.faster.on)
 
-    def slow_snip(self, seconds=1.5):
+    def notices_after_snip(self, seconds=1.5):
         """Returns how many notifications had been shown after it."""
         self.seconds = seconds
         self.snip()
@@ -184,14 +184,14 @@ class Switch(unittest.TestCase):
         return self.notify.call_count - before
 
     def test_slow_capture_suggests_it_once_per_monitor_setup(self):
-        self.assertEqual(self.slow_snip(), 1)
+        self.assertEqual(self.notices_after_snip(), 1)
         self.assertEqual(self.notify.call_args.kwargs["button"],
                          ("Turn on", "app.faster-snips"))
-        self.assertEqual(self.slow_snip(), 0)
+        self.assertEqual(self.notices_after_snip(), 0)
         self.restart()
-        self.assertEqual(self.slow_snip(), 0)
+        self.assertEqual(self.notices_after_snip(), 0)
         self.setup = "office"
-        self.assertEqual(self.slow_snip(), 1)
+        self.assertEqual(self.notices_after_snip(), 1)
 
     def test_nothing_is_shown_before_the_snip_is_finished(self):
         self.seconds = 9
@@ -199,22 +199,22 @@ class Switch(unittest.TestCase):
         self.notify.assert_not_called()
 
     def test_no_suggestion_without_a_reason(self):
-        self.assertEqual(self.slow_snip(0.9), 0)
-        self.assertEqual(self.slow_snip(None), 0)   # waited for the user
+        self.assertEqual(self.notices_after_snip(0.9), 0)
+        self.assertEqual(self.notices_after_snip(None), 0)   # waited for the user
         self.gstreamer.side_effect = ValueError("not installed")
-        self.assertEqual(self.slow_snip(), 0)
+        self.assertEqual(self.notices_after_snip(), 0)
         self.gstreamer.side_effect = None
-        self.assertEqual(self.slow_snip(), 1)       # still unknown to the user
+        self.assertEqual(self.notices_after_snip(), 1)       # still unknown to the user
 
     def test_no_suggestion_to_someone_who_knows_the_option(self):
         self.turn_on()
         self.outcomes.append(Outcome(None, "token"))
-        self.assertEqual(self.slow_snip(), 0)       # it is on
+        self.assertEqual(self.notices_after_snip(), 0)       # it is on
         self.faster.toggle()
-        self.assertEqual(self.slow_snip(), 0)       # turned off on purpose
+        self.assertEqual(self.notices_after_snip(), 0)       # turned off on purpose
         self.setup = "office"
         self.turn_on(Outcome(None, "", "Refused."))
-        self.assertEqual(self.slow_snip(), 0)
+        self.assertEqual(self.notices_after_snip(), 0)
 
     def test_turning_on_from_the_suggestion_never_turns_it_off(self):
         self.outcomes.append(Outcome(["shared"], "token"))

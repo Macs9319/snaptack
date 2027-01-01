@@ -36,7 +36,7 @@ class ChosenShortcuts:
 
     def note(self, command):
         accel = self.chosen[command]
-        users = accel and [u for u in self.real.users_of(accel, command)
+        users = accel and [u for u in self.real.conflicts(accel, command)
                            if not u.ours]
         return f"Already used for \u201c{users[0].label}\u201d" if users else ""
 
@@ -53,15 +53,14 @@ class SettingsWindow(Gtk.Window):
         super().__init__(
             title="Welcome to Snaptack" if welcome else "Snaptack Settings")
         self.pins, self.faster = pins, faster
-        self.on_delete = on_delete
-        self.real = login, quiet, keys
-        self.login, self.quiet, self.keys = self.real
+        self.on_delete, self.on_report = on_delete, on_report
+        self.real_login, self.real_quiet, self.real_keys = login, quiet, keys
+        self.login, self.quiet, self.keys = login, quiet, keys
         if welcome:
             self.login, self.quiet = Choice(True), Choice(quiet.installed)
             self.keys = ChosenShortcuts(keys)
         self.welcome = welcome
         self.set_resizable(False)
-        self.set_keep_above(True)       # like pins, which could cover it
         self.set_position(Gtk.WindowPosition.CENTER)
         self.connect("key-press-event", self.on_key)
         # Shortcuts and other settings can be changed elsewhere meanwhile.
@@ -107,7 +106,7 @@ class SettingsWindow(Gtk.Window):
             buttons.pack_end(start, False, False, 0)
         else:
             buttons.pack_start(
-                self.button("_Report a problem\u2026", on_report), False, False, 0)
+                self.button("_Report a problem\u2026", self.report), False, False, 0)
             delete = self.button("_Delete all my Snaptack data\u2026", self.delete)
             delete.get_style_context().add_class("destructive-action")
             buttons.pack_end(delete, False, False, 0)
@@ -167,7 +166,7 @@ class SettingsWindow(Gtk.Window):
         return button
 
     def add_shortcuts(self):
-        if not self.real[2].available:
+        if not self.real_keys.available:
             self.box.add(self.text(
                 "GNOME\u2019s shortcuts are not available in this session."))
             return
@@ -188,6 +187,8 @@ class SettingsWindow(Gtk.Window):
 
     def refresh(self):
         """Show the settings as they are now."""
+        # Stay above pins, but not above Ubuntu's permission dialog.
+        self.set_keep_above(not self.faster.asking)
         for button, is_on in self.switches:
             button.set_active(is_on())
         self.faster_button.set_sensitive(not self.faster.asking)
@@ -224,10 +225,10 @@ class SettingsWindow(Gtk.Window):
 
     def may_use(self, command, accel):
         """Whether a shortcut is free, or the user agrees to take it over."""
-        users = self.real[2].users_of(accel, command) if accel else []
+        users = self.real_keys.conflicts(accel, command) if accel else []
         if not users:
             return True
-        names = " and ".join(f"\u201c{user.label}\u201d" for user in users)
+        names = " and ".join(f"\u201c{other.label}\u201d" for other in users)
         return self.confirm(
             f"{shortcuts.label(accel)} is already used",
             f"It is used for {names}. Use it for "
@@ -236,13 +237,16 @@ class SettingsWindow(Gtk.Window):
             "_Leave it", "_Use it here")
 
     def confirm_welcome(self):
-        login, quiet, keys = self.real
         for command, accel in self.keys.chosen.items():
             if not accel or self.may_use(command, accel):
-                keys.set(command, accel)
-        quiet.set(self.quiet.on)
-        self.set_login(login, self.login.on)
+                self.real_keys.set(command, accel)
+        self.real_quiet.set(self.quiet.on)
+        self.set_login(self.real_login, self.login.on)
         self.destroy()
+
+    def report(self):
+        self.set_keep_above(False)      # until the user comes back to it
+        self.on_report()
 
     def delete(self):
         count = len(self.pins.pins)

@@ -26,6 +26,11 @@ class LoginStart:
             entry.load_from_file(str(self.path), GLib.KeyFileFlags.NONE)
         except GLib.Error:
             return False
+        try:        # GNOME skips an entry whose program is gone
+            if not os.access(entry.get_string("Desktop Entry", "TryExec"), os.X_OK):
+                return False
+        except GLib.Error:
+            pass
         # Other programs switch an entry off with one of these.
         return not (self._flag(entry, "Hidden", False)
                     or not self._flag(entry, "X-GNOME-Autostart-enabled", True))

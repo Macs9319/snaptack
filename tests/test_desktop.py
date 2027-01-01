@@ -30,6 +30,12 @@ class Login(unittest.TestCase):
             self.login.set(True)
             self.assertTrue(self.login.on)
 
+    def test_entry_of_a_copy_that_is_gone_counts_as_off(self):
+        self.login.set(True)
+        text = self.login.path.read_text()
+        self.login.path.write_text(text.replace("TryExec=", "TryExec=/gone"))
+        self.assertFalse(self.login.on)
+
     def test_damaged_entry_counts_as_off(self):
         self.login.set(True)
         self.login.path.write_bytes(b"\xff nonsense")

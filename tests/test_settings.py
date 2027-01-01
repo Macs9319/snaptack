@@ -48,6 +48,8 @@ class Window(Memory):
         window = SettingsWindow(
             self.pins, self.faster, self.login, self.quiet, self.shortcuts,
             self.on_delete, mock.Mock(), welcome)
+        self.above = []
+        window.set_keep_above = self.above.append
         window.confirm = mock.Mock(return_value=agree)
         self.addCleanup(window.destroy)
         return window
@@ -84,9 +86,11 @@ class Window(Memory):
         button.set_active(True)
         self.assertFalse(button.get_active())
         self.assertFalse(button.get_sensitive())
+        self.assertFalse(self.above[-1])            # not over Ubuntu's dialog
         self.faster.asking, self.faster.on = False, True
         window.refresh()
         self.assertTrue(button.get_active() and button.get_sensitive())
+        self.assertTrue(self.above[-1])
 
     def test_missing_extension_cannot_be_turned_on(self):
         self.quiet.installed = False

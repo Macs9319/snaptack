@@ -83,6 +83,7 @@ class Setting(Memory):
         self.shortcuts.set("snip", "F7")
         self.assertEqual(self.shortcuts.label("snip"), "F7")
         self.assertEqual(mine.get_string("binding"), "F7")
+        self.assertEqual(mine.get_string("command"), "/usr/bin/snaptack snip")
         self.assertEqual(self.paths(), [CUSTOM_PATH + "custom0/"])
 
     def test_malformed_paths_are_ignored(self):
@@ -100,14 +101,14 @@ class TakingOver(Memory):
     def test_says_what_uses_a_shortcut(self):
         self.add_custom("Terminal", "kgx", "F9")
         self.shortcuts.set("paste", "F8")
-        [user] = self.shortcuts.users_of("F1", "snip")
-        self.assertEqual((user.label, user.ours),
+        [other] = self.shortcuts.conflicts("F1", "snip")
+        self.assertEqual((other.label, other.ours),
                          ("Take a screenshot interactively", False))
-        self.assertEqual(self.shortcuts.users_of("F9")[0].label, "Terminal")
-        [own] = self.shortcuts.users_of("F8", "snip")
+        self.assertEqual(self.shortcuts.conflicts("F9")[0].label, "Terminal")
+        [own] = self.shortcuts.conflicts("F8", "snip")
         self.assertEqual((own.label, own.ours), ("Snaptack: Pin clipboard", True))
-        self.assertEqual(self.shortcuts.users_of("F8", "paste"), [])
-        self.assertEqual(self.shortcuts.users_of("F10"), [])
+        self.assertEqual(self.shortcuts.conflicts("F8", "paste"), [])
+        self.assertEqual(self.shortcuts.conflicts("F10"), [])
 
     def test_goes_back_to_its_earlier_use(self):
         for give_up in (lambda s: s.set("snip", "F7"),
