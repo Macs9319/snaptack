@@ -8,6 +8,7 @@ from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 from . import APP_ID, APP_NAME, __version__, capture, native, output
 from .overlay import SnipSession
 from .pin import PinManager
+from .store import PinStore
 from .tray import Tray
 
 CSS = b"""
@@ -57,7 +58,7 @@ class App(Gtk.Application):
             Gdk.Screen.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.state = output.load_state()
-        self.pins = PinManager(self.state)
+        self.pins = PinManager(self.state, PinStore(output.PINS))
         self.bus = self.get_dbus_connection()
         capture.wake_portal(self.bus)
         # The launcher script triggers these over D-Bus, which skips the cost
@@ -75,6 +76,12 @@ class App(Gtk.Application):
             ("Make pins clickable again", self.pins.restore_input),
             ("Close all pins", self.pins.close_all), None,
             ("Quit", self.quit)], self.snip)
+        self.pins.bring_back()
+
+    def do_shutdown(self):
+        if hasattr(self, "pins"):
+            self.pins.finish_storing()
+        Gtk.Application.do_shutdown(self)
 
     def do_command_line(self, command_line):
         try:
@@ -179,8 +186,12 @@ class App(Gtk.Application):
             self.pins.add(pixbuf, origin, scale)
 
     def paste(self):
-        if not self.pins.paste(self.density()):
-            self.notify("Nothing to pin", "The clipboard has no image or text.")
+        try:
+            if not self.pins.paste(self.density()):
+                self.notify("Nothing to pin",
+                            "The clipboard has no image or text.")
+        except ValueError as error:
+            self.notify("Could not pin the clipboard", str(error))
 
     def pin_file(self, path):
         try:

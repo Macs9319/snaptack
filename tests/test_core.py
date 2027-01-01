@@ -151,6 +151,11 @@ class UntrustedInput(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too many pixels"):
             output.load_image(self.path)
 
+    def test_size_limit_applies_to_clipboard_images_too(self):
+        output.check_dimensions(10000, 10000)
+        with self.assertRaisesRegex(ValueError, "too many pixels"):
+            output.check_dimensions(12000, 9000)
+
     def test_not_an_image_or_missing(self):
         with self.assertRaises(ValueError):
             output.load_image(self.path)

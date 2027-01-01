@@ -6,6 +6,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -20,6 +21,7 @@ ICON = DATA / f"icons/hicolor/scalable/apps/{APP_ID}.svg"
 AUTOSTART = Path(GLib.get_user_config_dir()) / f"autostart/{APP_ID}.desktop"
 EXTENSION_ID = "quiet@snaptack.local"
 EXTENSION = DATA / "gnome-shell/extensions" / EXTENSION_ID
+STATE = Path(GLib.get_user_state_dir()) / "snaptack"    # holds the kept pins
 TAKEN = LIB / "replaced-keys.json"
 MEDIA = "org.gnome.settings-daemon.plugins.media-keys"
 KEY_PATH = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
@@ -152,9 +154,25 @@ def install(args):
         print("Log out and back in once to silence the flash and shutter sound.")
 
 
-def uninstall():
-    if BIN.exists():
+def stop_running_instance():
+    """Quit Snaptack and wait, so that it cannot store pins after we delete them."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    running = lambda: bus.call_sync(
+        "org.freedesktop.DBus", "/", "org.freedesktop.DBus", "NameHasOwner",
+        GLib.Variant("(s)", (APP_ID,)), None, 0, 5000, None).unpack()[0]
+    if BIN.exists() and running():
         subprocess.run([BIN, "quit"], check=False)
+        for _ in range(150):
+            if not running():
+                return
+            time.sleep(0.1)
+
+
+def uninstall():
+    try:
+        stop_running_instance()
+    except GLib.Error as error:     # no session bus, for example over SSH
+        print(f"Could not check for a running Snaptack: {error.message}")
     media = settings(MEDIA)
     if media:
         paths = media.get_strv("custom-keybindings")
@@ -175,9 +193,10 @@ def uninstall():
     Gio.Settings.sync()
     shutil.rmtree(LIB, ignore_errors=True)
     shutil.rmtree(EXTENSION, ignore_errors=True)
+    shutil.rmtree(STATE, ignore_errors=True)
     for f in (BIN, DESKTOP, ICON, AUTOSTART):
         f.unlink(missing_ok=True)
-    print("Snaptack removed and replaced shortcuts restored.")
+    print("Snaptack and its kept pins removed, and replaced shortcuts restored.")
 
 
 if __name__ == "__main__":

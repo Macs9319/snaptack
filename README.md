@@ -12,6 +12,7 @@ save it, or pin it so it floats above your other windows.
   pixelation, text and numbered steps, with undo and redo.
 - **Pin** snips, images or clipboard text on top of everything. Move, zoom,
   fade, rotate and flip them, or let clicks pass through.
+- **Kept**: pins come back after you log out or restart.
 - **Quiet**: no flash or shutter sound for Snaptack's own captures.
 - **No extra packages** on a standard Ubuntu Desktop install.
 
@@ -46,7 +47,7 @@ The first snip asks for permission to take screenshots.
 | `--snip-key F1` | Use another shortcut; also `--pin-key` and `--toggle-key` |
 | `--replace-keys` | Take over shortcuts that something else already uses |
 | `--no-autostart` | Do not start at login |
-| `--uninstall` | Remove Snaptack and restore any shortcuts it replaced |
+| `--uninstall` | Remove Snaptack and its kept pins, and restore any shortcuts it replaced |
 
 Without `--replace-keys`, a shortcut that is already in use is left alone.
 To update, run `git pull`, then `python3 install.py` with the same options, then
@@ -94,6 +95,16 @@ In the text tool, click elsewhere or press Ctrl+Enter to finish.
 A click-through pin ignores the mouse. Use *Make pins clickable again* in the
 tray menu to get it back.
 
+Pins come back where you left them after you quit Snaptack, log out or restart.
+Click-through is switched off when they return. Closing a pin deletes its stored
+copy.
+
+> [!IMPORTANT]
+> Kept pins are stored **unencrypted** in `~/.local/state/snaptack/pins`. Other
+> ordinary user accounts cannot open that folder. Programs you run,
+> administrators of the computer, and anyone who can read its disk directly can.
+> Close pins that show private things.
+
 ## Command line
 
 ```bash
@@ -109,7 +120,6 @@ snaptack quit
 
 - Wayland does not tell apps where other windows are, so there is no automatic
   window detection.
-- Pins are not kept after you quit Snaptack.
 - Several monitors are supported in the code but have not been tested yet.
 - The quiet extension is marked for GNOME 50. On other versions GNOME ignores
   it and the flash and sound return; everything else keeps working.
@@ -117,8 +127,9 @@ snaptack quit
 ## How it works
 
 Screenshots go through the desktop portal, so Ubuntu's screenshot permission
-applies. The image is held in memory, and the file the portal creates is deleted
-as soon as it has been read. Snaptack makes no network connections.
+applies. A snip is held in memory unless you save or pin it, and the file the
+portal creates is deleted as soon as it has been read. Snaptack makes no network
+connections.
 
 The app runs through XWayland because Wayland gives apps no way to place windows
 or keep them on top. The GNOME Shell extension in `shell-extension/` takes no

@@ -7,6 +7,7 @@ import time
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
+PINS = os.path.join(GLib.get_user_state_dir(), "snaptack", "pins")
 DEFAULTS = {"color": 0, "width": 4, "folder": ""}
 MAX_FILE_BYTES = 200 * 1024 * 1024
 MAX_PIXELS = 100_000_000        # about 400 MB once decoded
@@ -26,7 +27,13 @@ def load_state():
     return state
 
 
-def load_image(path):
+def check_dimensions(width, height):
+    """Refuse sizes that would exhaust memory: small files can hold gigabytes."""
+    if width * height > MAX_PIXELS:
+        raise ValueError(f"The image has too many pixels ({width} x {height}).")
+
+
+def load_image(path, max_bytes=None):
     """Open an image file, refusing ones that would hang or exhaust memory.
 
     Raises ValueError or GLib.Error with a message for the user.
@@ -37,13 +44,12 @@ def load_image(path):
         raise ValueError(f"{path}: {error.strerror}") from error
     if not stat.S_ISREG(info.st_mode):      # pipes and devices block forever
         raise ValueError(f"{path} is not a regular file.")
-    if info.st_size > MAX_FILE_BYTES:
+    if info.st_size > (max_bytes or MAX_FILE_BYTES):
         raise ValueError(f"{path} is too large.")
     kind, width, height = GdkPixbuf.Pixbuf.get_file_info(path)
     if kind is None:
         raise ValueError(f"{path} is not a supported image.")
-    if width * height > MAX_PIXELS:         # small files can decode to gigabytes
-        raise ValueError(f"{path} has too many pixels ({width} x {height}).")
+    check_dimensions(width, height)
     return GdkPixbuf.Pixbuf.new_from_file(path)
 
 

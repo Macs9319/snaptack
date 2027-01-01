@@ -1,19 +1,28 @@
 """Pinned images: small always-on-top windows."""
+import time
+
 import cairo
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
 
 from . import native, output
+from .store import Placement
 
 BORDER = 1
+SETTLE_MS = 250     # store a pin once it has stopped changing for this long
 
 
 class Pin(Gtk.Window):
-    def __init__(self, manager, pixbuf, position=None, density=1.0):
+    def __init__(self, manager, key, pixbuf, position=None, density=1.0,
+                 returning=None):
+        """returning: the Placement of a kept pin that is coming back."""
         super().__init__(title="Snaptack pin")
+        self.key = key
         self.manager, self.pixbuf = manager, pixbuf
         self.density = density      # image pixels per logical pixel at 100%
         self.zoom = 1.0
         self.click_through = False
+        self.hidden_position = None       # position while hidden
+        self.raised_at = time.time()
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_keep_above(True)
@@ -32,16 +41,49 @@ class Pin(Gtk.Window):
         self.connect("button-press-event", self.on_press)
         self.connect("scroll-event", self.on_scroll)
         self.connect("key-press-event", self.on_key)
-        self.connect("destroy", lambda *_: manager.forget(self))
-        self.refresh()
+        self.connect("configure-event", self.on_moved)
+        self.connect("focus-in-event", self.on_raised)
+        self.connect("delete-event", lambda *_: self.dismiss() or True)
+        if returning:
+            position = returning.x, returning.y
+            self.density = max(0.1, min(10, returning.density))
+            self.raised_at = returning.raised_at
+            self.set_zoom(returning.zoom)
+            self.fade_to(returning.opacity)
+        else:
+            self.refresh()
         self.image.show()
         if position:
             self.move(round(position[0]) - BORDER, round(position[1]) - BORDER)
         else:
             self.set_position(Gtk.WindowPosition.CENTER)
+        if returning:       # don't take the keyboard focus at login
+            self.set_focus_on_map(False)
+            self.show()
+            return
         self.realize()
         # A current timestamp puts the new pin above the existing ones.
         self.present_with_time(GdkX11.x11_get_server_time(self.get_window()))
+
+    def placement(self):
+        """Where the image is, which is BORDER inside the window."""
+        x, y = self.hidden_position or self.get_position()
+        return Placement(x + BORDER, y + BORDER, self.zoom,
+                         self.get_opacity(), self.density, self.raised_at)
+
+    def dismiss(self):
+        """Close the pin for good, as opposed to Snaptack stopping."""
+        self.manager.forget(self)
+        self.destroy()
+
+    def on_moved(self, _widget, _event):
+        self.manager.placed(self)
+        return False
+
+    def on_raised(self, _widget, _event):
+        self.raised_at = time.time()
+        self.manager.placed(self)
+        return False
 
     def logical_size(self):
         k = self.zoom / self.density
@@ -74,10 +116,12 @@ class Pin(Gtk.Window):
         low, high = 24 * self.density / longest, 4000 * self.density / longest
         self.zoom = max(min(low, 1), min(max(high, 1), min(zoom, 8)))
         self.refresh()
+        self.manager.placed(self)
 
     def transform(self, pixbuf):
         self.pixbuf = pixbuf
         self.refresh()
+        self.manager.redrawn(self)
 
     def rotate(self, clockwise):
         turn = GdkPixbuf.PixbufRotation
@@ -85,7 +129,11 @@ class Pin(Gtk.Window):
             turn.CLOCKWISE if clockwise else turn.COUNTERCLOCKWISE))
 
     def fade(self, step):
-        self.set_opacity(max(0.15, min(1.0, self.get_opacity() + step)))
+        self.fade_to(self.get_opacity() + step)
+
+    def fade_to(self, opacity):
+        self.set_opacity(max(0.15, min(1.0, opacity)))
+        self.manager.placed(self)
 
     def set_click_through(self, enabled):
         self.click_through = enabled
@@ -99,7 +147,7 @@ class Pin(Gtk.Window):
         elif event.button == 2:
             self.set_zoom(1.0)
         elif event.type == Gdk.EventType.DOUBLE_BUTTON_PRESS:
-            self.destroy()
+            self.dismiss()
         elif event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS:
             self.present_with_time(event.time)
             self.begin_move_drag(1, int(event.x_root), int(event.y_root),
@@ -120,7 +168,7 @@ class Pin(Gtk.Window):
         key = Gdk.keyval_to_lower(event.keyval)
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
         if key in (Gdk.KEY_Escape, Gdk.KEY_Delete):
-            self.destroy()
+            self.dismiss()
         elif ctrl and key == Gdk.KEY_c:
             output.copy_image(self.pixbuf)
         elif ctrl and key == Gdk.KEY_s:
@@ -155,11 +203,11 @@ class Pin(Gtk.Window):
             ("Flip horizontally", lambda: self.transform(self.pixbuf.flip(True))),
             ("Flip vertically", lambda: self.transform(self.pixbuf.flip(False))),
             None,
-            ("50% opacity", lambda: self.set_opacity(0.5)),
-            ("100% opacity", lambda: self.set_opacity(1.0)),
+            ("50% opacity", lambda: self.fade_to(0.5)),
+            ("100% opacity", lambda: self.fade_to(1.0)),
             ("Click-through (undo from the tray)",
              lambda: self.set_click_through(True)),
-            None, ("Close", self.destroy)]
+            None, ("Close", self.dismiss)]
         for entry in entries:
             if entry is None:
                 menu.append(Gtk.SeparatorMenuItem())
@@ -177,31 +225,67 @@ ARROW_KEYS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0),
 
 
 class PinManager:
-    def __init__(self, state):
-        self.state = state
+    def __init__(self, state, store):
+        self.state, self.store = state, store
         self.pins = []
+        self._settling = {}     # pin -> timer that will store its placement
         self.hidden = False
 
     def add(self, pixbuf, position=None, density=1.0):
         if self.hidden:
             self.toggle()
-        pin = Pin(self, pixbuf, position, density)
+        pin = Pin(self, str(time.time_ns()), pixbuf, position, density)
         self.pins.append(pin)
+        self.redrawn(pin)
         return pin
 
+    def bring_back(self):
+        """Show the kept pins from the last run."""
+        for kept in self.store.load():
+            self.pins.append(Pin(self, kept.key, kept.pixbuf,
+                                 returning=kept.placement))
+
+    def placed(self, pin):
+        """A pin moved, zoomed or faded: store that once it settles."""
+        if pin not in self.pins or pin.hidden_position:
+            return
+        if pin in self._settling:
+            GLib.source_remove(self._settling[pin])
+        self._settling[pin] = GLib.timeout_add(SETTLE_MS, self._settled, pin)
+
+    def redrawn(self, pin):
+        """A pin's image changed."""
+        self.store.save(pin.key, pin.pixbuf, pin.placement())
+
+    def _settled(self, pin):
+        del self._settling[pin]
+        self.store.update(pin.key, pin.placement())
+        return False
+
+    def finish_storing(self):
+        for pin, timer in list(self._settling.items()):
+            GLib.source_remove(timer)
+            self._settled(pin)
+        self.store.flush(10)
+
     def forget(self, pin):
+        """Drop a closed pin and its stored copy."""
         if pin in self.pins:
             self.pins.remove(pin)
+            if pin in self._settling:
+                GLib.source_remove(self._settling.pop(pin))
+            self.store.remove(pin.key)
 
     def toggle(self):
         self.hidden = not self.hidden and bool(self.pins)
         for pin in self.pins:
             if self.hidden:
-                pin.position = pin.get_position()
+                pin.hidden_position = pin.get_position()
                 pin.hide()
             else:
+                position, pin.hidden_position = pin.hidden_position, None
                 pin.show()
-                pin.move(*pin.position)
+                pin.move(*position)
 
     def restore_input(self):
         for pin in self.pins:
@@ -209,10 +293,13 @@ class PinManager:
 
     def close_all(self):
         for pin in list(self.pins):
-            pin.destroy()
+            pin.dismiss()
 
     def paste(self, density):
-        """Pin whatever is on the clipboard. Returns False if unusable."""
+        """Pin whatever is on the clipboard. Returns False if unusable.
+
+        Raises ValueError if the image is too large.
+        """
         clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
         for uri in clipboard.wait_for_uris() or []:
             try:
@@ -223,6 +310,7 @@ class PinManager:
                 continue
         pixbuf = clipboard.wait_for_image()
         if pixbuf:
+            output.check_dimensions(pixbuf.get_width(), pixbuf.get_height())
             self.add(pixbuf, None, density)
             return True
         text = clipboard.wait_for_text()
