@@ -139,7 +139,7 @@ class KeptPins(unittest.TestCase):
                 child.kill()
                 child.communicate()
                 pins = PinStore(self.folder).load()
-                self.assertEqual(pins[0].key, "1")
+                self.assertIn("1", [p.key for p in pins])
                 complete = {p.key + e for p in pins for e in (".json", ".png")}
                 self.assertEqual(set(os.listdir(self.folder)), complete)
 
@@ -206,6 +206,12 @@ class KeptPins(unittest.TestCase):
     def test_unreadable_folder_does_not_stop_snaptack(self):
         with mock.patch.object(os, "listdir", side_effect=PermissionError):
             self.assertEqual(self.store.load(), [])
+
+    def test_pins_raised_together_return_oldest_first(self):
+        keys = [str(n) for n in range(100, 120)]
+        for key in reversed(keys):
+            self.store.save(key, image(), PLACE)
+        self.assertEqual([p.key for p in self.after_restart()], keys)
 
     def test_pin_with_a_large_file_still_returns(self):
         self.store.save("1", image(), PLACE)

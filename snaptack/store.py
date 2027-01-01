@@ -146,7 +146,7 @@ class PinStore:
                 continue
             self._keys.add(key)
             pins.append(KeptPin(key, pixbuf, placement))
-        return sorted(pins, key=lambda pin: pin.placement.raised_at)
+        return sorted(pins, key=lambda pin: (pin.placement.raised_at, pin.key))
 
     def _delete_leftovers(self, names):
         """Remove files of pins that were never completely stored."""
