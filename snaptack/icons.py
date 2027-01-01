@@ -94,6 +94,12 @@ def _pin(c):
     _lines(c, [(10, 9), (10, 17)], [(6.5, 17), (13.5, 17)])
 
 
+def _read(c):
+    _lines(c, [(3, 6), (3, 3), (6, 3)], [(14, 3), (17, 3), (17, 6)],
+           [(3, 14), (3, 17), (6, 17)], [(14, 17), (17, 17), (17, 14)],
+           [(6, 7.5), (14, 7.5)], [(6, 10), (14, 10)], [(6, 12.5), (11, 12.5)])
+
+
 def _copy(c):
     c.rectangle(7, 7, 9.5, 9.5)
     c.stroke()
@@ -109,7 +115,7 @@ DRAW = {
     "rect": _rect, "ellipse": _ellipse, "line": _line, "arrow": _arrow,
     "pen": _pen, "marker": _marker, "mosaic": _mosaic, "text": _text,
     "step": _step, "undo": _undo, "redo": _redo, "cancel": _close,
-    "save": _save, "pin": _pin, "copy": _copy,
+    "save": _save, "pin": _pin, "copy": _copy, "read": _read,
     "small": lambda c: _dot(c, 2), "medium": lambda c: _dot(c, 3.5),
     "large": lambda c: _dot(c, 5.5),
 }

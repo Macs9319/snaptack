@@ -110,6 +110,8 @@ class App(Gtk.Application):
             GLib.idle_add(self.show_welcome)    # unless this is only "quit"
 
     def do_shutdown(self):
+        if self.session:
+            self.session.finish()       # also stops a reading under way
         if hasattr(self, "pins"):
             self.pins.finish_storing()
         Gtk.Application.do_shutdown(self)
@@ -244,13 +246,20 @@ class App(Gtk.Application):
         box.realize()
         box.present_with_time(GdkX11.x11_get_server_time(box.get_window()))
 
-    def on_snipped(self, action, pixbuf, origin, scale):
+    def on_snipped(self, action, result, origin, scale):
         self.session = None
         GLib.idle_add(self.faster.suggest)
         if action == "copy":
-            output.copy_image(pixbuf)
+            output.copy_image(result)
         elif action == "pin":
-            self.pins.add(pixbuf, origin, scale)
+            self.pins.add(result, origin, scale)
+        elif action == "read":
+            output.copy_text(result)
+            # Only the amount: notifications stay in a list and can be seen
+            # on the lock screen.
+            words = len(result.split())
+            self.notify("Text copied",
+                        "1 word" if words == 1 else f"{words} words")
 
     def show_welcome(self):
         self.show_settings()
