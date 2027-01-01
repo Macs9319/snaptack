@@ -4,6 +4,10 @@
 
 override_dh_install:
 	dh_install -X__pycache__
+	# Written by packaging/ppa-source once there is a PPA.
+	if [ -e debian/ppa.sources ]; then \
+		install -m 644 debian/ppa.sources debian/snaptack/usr/share/snaptack/; \
+	fi
 
 # The tests need a desktop session. Run them from a checkout instead.
 override_dh_auto_test:

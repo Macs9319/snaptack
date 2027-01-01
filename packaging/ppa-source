@@ -1,0 +1,63 @@
+#!/usr/bin/python3
+"""Write debian/ppa.sources, which tells Ubuntu's updater about the PPA.
+
+Usage: packaging/ppa-source LAUNCHPAD-NAME [PPA-NAME]
+
+Run it once, after Launchpad has made the PPA's own signing key. The package
+then adds that source when it is installed. Without the file it adds none.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import urlopen
+
+API = "https://api.launchpad.net/devel/~{}/+archive/ubuntu/{}"
+TARGET = Path(__file__).resolve().parent.parent / "debian/ppa.sources"
+
+
+def fetch(url):
+    with urlopen(url, timeout=30) as reply:
+        return json.load(reply)
+
+
+def fingerprints(key):
+    """The fingerprints of the main keys in a public key block."""
+    listing = subprocess.run(
+        ["gpg", "--batch", "--show-keys", "--with-colons"], input=key,
+        capture_output=True, text=True, check=True).stdout.splitlines()
+    return [after.split(":")[9] for before, after in zip(listing, listing[1:])
+            if before.startswith("pub:") and after.startswith("fpr:")]
+
+
+def source(owner, name, key):
+    """One file holds both the address and the key that it must be signed with."""
+    lines = "\n".join(f" {line}" if line else " ." for line in key.strip().splitlines())
+    return (f"# Added by the snaptack package, for updates. Removing Snaptack removes it.\n"
+            f"Types: deb\n"
+            f"URIs: https://ppa.launchpadcontent.net/{owner}/{name}/ubuntu/\n"
+            f"Suites: resolute\nComponents: main\nSigned-By:\n{lines}\n")
+
+
+def main():
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__)
+    owner, name = sys.argv[1].lstrip("~"), (sys.argv[2:] or ["snaptack"])[0]
+    address = API.format(quote(owner), quote(name))
+    try:
+        expected = fetch(address)["signing_key_fingerprint"]
+    except HTTPError as error:
+        sys.exit(f"Launchpad has no PPA {owner}/{name} ({error}).")
+    if not expected:
+        sys.exit("Launchpad has not made the PPA's key yet. Try again later.")
+    key = fetch(address + "?ws.op=getSigningKeyData")
+    if fingerprints(key) != [expected]:
+        sys.exit("The key does not match the PPA's fingerprint. Nothing written.")
+    TARGET.write_text(source(owner, name, key))
+    print(f"Wrote {TARGET} with key {expected}")
+
+
+if __name__ == "__main__":
+    main()

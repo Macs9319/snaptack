@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+
+# Here rather than in postrm, so that removing leaves nothing to purge.
+if [ "$1" = remove ]; then
+    rm -f /etc/apt/sources.list.d/snaptack.sources
+fi
+
+#DEBHELPER#

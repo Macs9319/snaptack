@@ -1,3 +1,10 @@
+snaptack (0.2.1) UNRELEASED; urgency=medium
+
+  * Updates arrive through Ubuntu's updater. Installing adds the source they
+    come from, and removing Snaptack removes it.
+
+ -- Macs9319 <Macs9319@users.noreply.github.com>  Fri, 01 Jan 2027 15:00:00 +0000
+
 snaptack (0.2.0) resolute; urgency=medium
 
   * First package. It replaces the install script and takes over its pins,

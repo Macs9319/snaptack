@@ -1,0 +1,27 @@
+#!/bin/sh
+# Build the signed source package that Launchpad needs.
+# Usage: packaging/build-source KEY-FINGERPRINT   (or --unsigned to try it out)
+# It uses the last commit, so nothing else in this folder can slip in.
+set -eu
+cd "$(dirname "$(readlink -f "$0")")/.."
+fail() { echo "build-source: $1" >&2; exit 1; }
+
+[ $# -eq 1 ] || fail "name the fingerprint of your signing key, or --unsigned"
+[ -z "$(git status --porcelain)" ] || fail "commit or remove your changes first"
+[ -f debian/ppa.sources ] || [ "$1" = --unsigned ] \
+    || fail "run packaging/ppa-source first, or nobody will get updates"
+version=$(dpkg-parsechangelog -S Version)
+series=$(dpkg-parsechangelog -S Distribution)
+[ "$series" = resolute ] || [ "$1" = --unsigned ] \
+    || fail "debian/changelog says $series instead of resolute"
+grep -qx "__version__ = \"$version\"" snaptack/__init__.py \
+    || fail "snaptack/__init__.py does not say $version"
+
+out=dist/source-$version
+rm -rf "${out:?}"
+mkdir -p "$out/snaptack-$version"
+git archive HEAD | tar -x -C "$out/snaptack-$version"
+if [ "$1" = --unsigned ]; then sign=--no-sign; else sign=--sign-key=$1; fi
+(cd "$out/snaptack-$version" && dpkg-buildpackage --build=source "$sign" --no-check-builddeps)
+rm -rf "${out:?}/snaptack-$version"
+echo "Ready: $out/snaptack_${version}_source.changes"
