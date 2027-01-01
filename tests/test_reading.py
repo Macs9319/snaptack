@@ -21,6 +21,13 @@ from snaptack.shapes import Shape, render
 HEADER = "level page block par line word left top width height conf text".split()
 
 
+def spread(*words):
+    """Tesseract's table for one line, from (left, text); all 50 wide, 20 high."""
+    return "\n".join(["\t".join(HEADER)] + [
+        f"5\t1\t1\t1\t1\t{number}\t{left}\t0\t50\t20\t95\t{text}"
+        for number, (left, text) in enumerate(words, 1)])
+
+
 def rows(*words):
     """Tesseract's table, from (block, line, top, confidence, text)."""
     table = ["\t".join(HEADER), "1\t1\t0\t0\t0\t0\t0\t0\t900\t900\t-1\t"]
@@ -84,6 +91,66 @@ class Table(unittest.TestCase):
 
     def test_quotes_are_ordinary_characters(self):
         self.assertEqual(reading.text_of(rows((1, 1, 0, 95, '"a'))), '"a')
+
+
+class Spaces(unittest.TestCase):
+    """Tesseract splits words in scripts that it cannot divide."""
+
+    def test_only_a_real_gap_is_a_space_in_unspaced_scripts(self):
+        self.assertEqual(reading.text_of(spread(
+            (0, "图"), (52, "片"), (112, "保存"))), "图片 保存")
+        self.assertEqual(reading.text_of(spread((0, "ก"), (51, "าร"))), "การ")
+        self.assertEqual(reading.text_of(spread((0, "설"), (52, "정을"))), "설정을")
+
+    def test_right_to_left_gaps_count_too(self):
+        self.assertEqual(reading.text_of(spread((112, "图"), (0, "片"))), "图 片")
+
+    def test_spaces_next_to_latin_letters_stay(self):
+        self.assertEqual(reading.text_of(spread(
+            (0, "文件"), (52, "Settings"), (104, "now"))), "文件 Settings now")
+
+
+class Amount(unittest.TestCase):
+    def test_words(self):
+        self.assertEqual(reading.amount("one"), "1 word")
+        self.assertEqual(reading.amount("one\n\ntwo three"), "3 words")
+        self.assertEqual(reading.amount("설정을 저장"), "2 words")
+
+    def test_characters_where_words_have_no_spaces(self):
+        self.assertEqual(reading.amount("保存\n图片"), "4 characters")
+        self.assertEqual(reading.amount("字"), "1 character")
+        self.assertEqual(reading.amount("ที่"), "1 character")    # with two marks
+
+    def test_mostly_latin_text_is_counted_in_words(self):
+        self.assertEqual(reading.amount("press 保存 to continue"), "4 words")
+
+
+class Languages(unittest.TestCase):
+    def test_english_is_always_read(self):
+        for name in ("en_US.UTF-8", "en", "C", "C.UTF-8", "POSIX", "xx_YY", ""):
+            self.assertEqual(reading.languages(name), "eng", name)
+
+    def test_the_language_of_the_desktop_comes_first(self):
+        for name, expected in (
+                ("de_DE.UTF-8", "deu"), ("de", "deu"), ("fr_CA", "fra"),
+                ("nb_NO.UTF-8", "nor"), ("nn_NO", "nor"), ("ms_MY", "msa"),
+                ("ca_ES@valencia", "cat"), ("fil_PH", "fil")):
+            self.assertEqual(reading.languages(name), f"{expected}+eng")
+
+    def test_regional_forms(self):
+        for name, expected in (
+                ("zh_CN.UTF-8", "chi_sim"), ("zh_SG", "chi_sim"), ("zh", "chi_sim"),
+                ("zh_TW.UTF-8", "chi_tra"), ("zh_HK", "chi_tra"),
+                ("zh_MO", "chi_tra"), ("zh_Hant", "chi_tra"),
+                ("sr_RS.UTF-8", "srp"), ("sr_RS.UTF-8@latin", "srp_latn"),
+                ("sr_RS@latin", "srp_latn"), ("uz_UZ.UTF-8", "uzb"),
+                ("uz_UZ@cyrillic", "uzb_cyrl")):
+            self.assertEqual(reading.languages(name), f"{expected}+eng", name)
+
+    def test_the_first_choice_of_the_desktop_is_used(self):
+        with mock.patch.object(GLib, "get_language_names",
+                               return_value=["de_DE.UTF-8", "de", "fr", "C"]):
+            self.assertEqual(reading.languages(), "deu+eng")
 
 
 class Enlarging(unittest.TestCase):
@@ -195,6 +262,10 @@ class RealText(unittest.TestCase):
         self.assertEqual(self.read(picture(self.TEXT)), self.TEXT)
         self.assertEqual(self.read(picture(
             self.TEXT, ink=(.85, .85, .87), paper=(.12, .12, .14))), self.TEXT)
+
+    def test_a_language_that_is_not_installed_is_no_error(self):
+        with mock.patch.object(reading, "languages", return_value="xyz+eng"):
+            self.assertEqual(self.read(picture(self.TEXT)), self.TEXT)
 
     def test_pictures_without_text(self):
         self.assertEqual(self.read(picture("")), "")

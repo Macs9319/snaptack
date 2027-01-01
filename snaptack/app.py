@@ -5,7 +5,7 @@ import sys
 
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
-from . import APP_ID, APP_NAME, __version__, capture, native, output, report, sharing
+from . import APP_ID, APP_NAME, __version__, capture, native, output, reading, report, sharing
 from .desktop import PACKAGED, PROGRAM, LoginStart, QuietExtension
 from .legacy import ScriptInstall
 from .overlay import SnipSession
@@ -268,9 +268,7 @@ class App(Gtk.Application):
             output.copy_text(text)
             # Only the amount: notifications stay in a list and can be seen
             # on the lock screen.
-            words = len(text.split())
-            self.notify("Text copied",
-                        "1 word" if words == 1 else f"{words} words")
+            self.notify("Text copied", reading.amount(text))
 
     def show_welcome(self):
         self.show_settings()

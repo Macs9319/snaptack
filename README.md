@@ -12,6 +12,7 @@ save it, or pin it so it floats above your other windows.
   pixelation, text and numbered steps, with undo and redo.
 - **Pin** snips, images or clipboard text on top of everything. Move, zoom,
   fade, rotate and flip them, or let clicks pass through.
+- **Copy text** out of a snip or pin, without sending anything online.
 - **Kept**: pins come back after you log out or restart, unless you choose
   otherwise.
 - **Quiet**: no flash or shutter sound for Snaptack's own captures.
@@ -68,6 +69,7 @@ Drag to select, or click for the whole monitor. Drag the handles to resize.
 | Shift while drawing | Square, circle or 15° angles |
 | Arrows | Move the selection 1 px (Ctrl grows, Shift shrinks) |
 | Enter or double-click | Copy |
+| Ctrl+Shift+C | [Copy text](#copy-text) |
 | Ctrl+T | Pin |
 | Ctrl+S | Save as PNG or JPEG |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -98,6 +100,36 @@ monitor setup.
 > [!WARNING]
 > Pixelated text can sometimes be reconstructed. Crop out real secrets instead.
 
+## Copy text
+
+Press Ctrl+Shift+C in a snip or on a pin, or choose *Copy text* in the toolbar or
+the pin's menu. Snaptack reads the text in the image and puts it on the clipboard.
+A notification says how much it found, but not what. If there is no text, the
+clipboard stays as it is.
+
+Everything happens on your computer, with a program called Tesseract. It reads the
+image as you see it, so text you covered or pixelated in a snip is not copied.
+Press Esc to stop a reading in a snip. It gives up by itself after 20 seconds.
+
+Expect to correct a few characters. It works best on normal screen text that is
+upright. It is weak on handwriting, photos and low contrast, and the indentation
+of code is lost.
+
+### Other languages
+
+Snaptack reads English and the language of your desktop. Apart from English, each
+language is a package that you install once. For example, for German:
+
+```bash
+sudo apt install tesseract-ocr-deu
+```
+
+This command lists all languages:
+
+```bash
+apt search --names-only '^tesseract-ocr-'
+```
+
 ## Pins
 
 | Input | Action |
@@ -109,6 +141,7 @@ monitor setup.
 | 3 / 4 | Flip horizontally / vertically |
 | 0 or middle-click | Original size |
 | Ctrl+C / Ctrl+S | Copy / save |
+| Ctrl+Shift+C | [Copy text](#copy-text) |
 | Double-click or Esc | Close |
 | Right-click | All options, including click-through |
 
@@ -187,6 +220,9 @@ portal creates is deleted as soon as it has been read. *Faster snips* uses the
 portal's screen sharing instead, which has its own permission and creates no
 file. Snaptack makes no network connections.
 
+*Copy text* hands the image to Tesseract and gets the text back directly, so neither
+is written to a file.
+
 The app runs through XWayland because Wayland gives apps no way to place windows
 or keep them on top. The GNOME Shell extension in `shell-extension/` takes no
 screenshots: it only skips the flash and sound for Snaptack's next capture.
@@ -203,6 +239,9 @@ Run `snaptack quit` first if an installed copy is running, because only one
 instance runs at a time. Both use the same pins and settings. Shortcuts and
 starting at login that you set up from a checkout run that checkout. *Quiet snips*
 needs the package.
+
+*Copy text* needs the packages `tesseract-ocr` and `tesseract-ocr-eng`. Without them,
+the tests that use it are skipped.
 
 To build the package, install the tools once with
 `sudo apt install build-essential debhelper dh-python`. Then run this, which puts
