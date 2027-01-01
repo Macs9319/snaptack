@@ -7,7 +7,7 @@ save it, or pin it so it floats above your other windows.
 
 ![Snaptack annotating a sample window with a box, an arrow, text, a numbered step and pixelated contact details, with the toolbar below the selection](docs/screenshot.png)
 
-- **Snip** any region or the whole screen, with a magnifier and colour picker.
+- **Snip** any region or a whole monitor, with a magnifier and colour picker.
 - **Annotate** with rectangles, ellipses, lines, arrows, pen, highlighter,
   pixelation, text and numbered steps, with undo and redo.
 - **Pin** snips, images or clipboard text on top of everything. Move, zoom,
@@ -19,9 +19,9 @@ save it, or pin it so it floats above your other windows.
 
 ## Requirements
 
-Developed and tested on Ubuntu 26.04 with GNOME 50 on Wayland. It needs
-Python 3, GTK 3, PyGObject and pycairo, which Ubuntu Desktop includes, and
-XWayland for pins. There is code for X11 sessions, but it has not been tested.
+Ubuntu 26.04 with its standard GNOME 50 desktop, which always uses Wayland. It
+needs Python 3, GTK 3, PyGObject and pycairo, and XWayland for pins. Ubuntu
+Desktop includes all of them.
 
 ## Install
 
@@ -56,7 +56,7 @@ To update, run `git pull`, then `python3 install.py` with the same options, then
 
 ## Snipping
 
-Drag to select, or click for the whole screen. Drag the handles to resize.
+Drag to select, or click for the whole monitor. Drag the handles to resize.
 
 | Key | Action |
 | --- | --- |
@@ -78,15 +78,15 @@ In the text tool, click elsewhere or press Ctrl+Enter to finish.
 
 ### Faster snips
 
-With several or very large screens, a snip can take a few seconds to appear,
+With several or very large monitors, a snip can take a few seconds to appear,
 because GNOME compresses every screenshot. Tick *Faster snips (uses screen
-sharing)* in the tray menu to avoid that. Ubuntu then asks which screens to
+sharing)* in the tray menu to avoid that. Ubuntu then asks which monitors to
 share: choose all of them and let it remember your choice.
 
-Snaptack takes one picture of each screen and stops sharing at once. GNOME may
+Snaptack takes one picture of each monitor and stops sharing at once. GNOME may
 briefly show its screen sharing icon, which can end up in the snip. The
 permission covers the monitors connected at that moment, so tick it again for
-another setup. If sharing fails, Snaptack takes a normal screenshot instead.
+another setup. If sharing fails, Snaptack uses a screenshot instead.
 
 > [!WARNING]
 > Pixelated text can sometimes be reconstructed. Crop out real secrets instead.
@@ -112,7 +112,7 @@ Pins come back where you left them after you quit Snaptack, log out or restart.
 Click-through is switched off when they return. Closing a pin deletes its stored
 copy. Pins that were hidden return hidden, and a notification tells you which
 shortcut shows them. A pin from a monitor that is no longer connected moves onto
-the nearest screen and stays there.
+the nearest monitor and stays there.
 
 If pins cannot be stored, for example because the disk is full, a notification
 says so. They stay on screen, and Snaptack tries again at the next change.
@@ -147,7 +147,6 @@ snaptack quit
 
 - Wayland does not tell apps where other windows are, so there is no automatic
   window detection.
-- Several monitors are supported in the code but have not been tested yet.
 - The quiet extension is marked for GNOME 50. On other versions GNOME ignores
   it and the flash and sound return; everything else keeps working.
 

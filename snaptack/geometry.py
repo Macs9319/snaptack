@@ -62,24 +62,24 @@ class Rect:
         return None
 
 
-def on_screen(pin, screens):
+def on_screen(pin, monitors):
     """Return where to put a pin so that the user can reach it.
 
-    screens: the Rect of each screen without its top bar or dock. A pin that is
-    already on a screen stays where it is.
+    monitors: the Rect of each monitor without its top bar or dock. A pin that
+    is already on a monitor stays where it is.
     """
-    def showing(screen):
-        return (min(pin.right, screen.right) - max(pin.x, screen.x),
-                min(pin.bottom, screen.bottom) - max(pin.y, screen.y))
+    def showing(monitor):
+        return (min(pin.right, monitor.right) - max(pin.x, monitor.x),
+                min(pin.bottom, monitor.bottom) - max(pin.y, monitor.y))
 
-    def distance(screen):
-        return sum(max(0, -overlap) ** 2 for overlap in showing(screen))
+    def distance(monitor):
+        return sum(max(0, -overlap) ** 2 for overlap in showing(monitor))
 
-    if not screens or any(
+    if not monitors or any(
             w >= min(REACH, pin.w) and h >= min(REACH, pin.h)
-            for w, h in map(showing, screens)):
+            for w, h in map(showing, monitors)):
         return pin.x, pin.y
-    nearest = min(screens, key=distance)
+    nearest = min(monitors, key=distance)
     # If it does not fit, the top-left corner is what stays visible.
     return (max(nearest.x, min(pin.x, nearest.right - pin.w)),
             max(nearest.y, min(pin.y, nearest.bottom - pin.h)))

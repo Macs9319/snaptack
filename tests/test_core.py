@@ -12,9 +12,11 @@ import gi
 gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
 
 from install import normal
 from snaptack import native, output
+from snaptack.app import unsupported
 from snaptack.geometry import Rect, on_screen
 from snaptack.shapes import Shape, render
 
@@ -59,16 +61,16 @@ class Geometry(unittest.TestCase):
 
 
 class OnScreen(unittest.TestCase):
-    """Two screens side by side; the left one has a 30 px bar at the top."""
+    """Two monitors side by side; the left one has a 30 px bar at the top."""
     LEFT = Rect(0, 30, 1000, 770)
     RIGHT = Rect(1000, 0, 1000, 800)
 
-    def test_pin_on_a_connected_screen_does_not_move(self):
+    def test_pin_on_a_connected_monitor_does_not_move(self):
         for x, y in ((10, 50), (950, 50), (1500, 700), (-80, 50), (10, 0)):
             self.assertEqual(
                 on_screen(Rect(x, y, 100, 100), [self.LEFT, self.RIGHT]), (x, y))
 
-    def test_pin_from_a_missing_screen_moves_fully_inside_the_nearest(self):
+    def test_pin_from_a_missing_monitor_moves_fully_inside_the_nearest(self):
         for start, end in (((1500, 300), (900, 300)),       # was on the right
                            ((-700, -900), (0, 30)),         # above and left
                            ((400, 5000), (400, 700)),
@@ -82,11 +84,11 @@ class OnScreen(unittest.TestCase):
             self.assertEqual(
                 on_screen(Rect(-500, 300, 100, 100), order), (0, 300))
 
-    def test_pin_larger_than_the_screen_shows_its_top_left_corner(self):
+    def test_pin_larger_than_the_monitor_shows_its_top_left_corner(self):
         self.assertEqual(
             on_screen(Rect(1500, 900, 3000, 2000), [self.LEFT]), (0, 30))
 
-    def test_no_screens(self):
+    def test_no_monitors(self):
         self.assertEqual(on_screen(Rect(5, 6, 10, 10), []), (5, 6))
 
 
@@ -211,6 +213,13 @@ class Shortcuts(unittest.TestCase):
         self.assertEqual(normal("<Primary><Alt>S"), normal("<Alt><Control>s"))
         self.assertNotEqual(normal("F1"), normal("<Shift>F1"))
         normal("")
+
+
+class Session(unittest.TestCase):
+    def test_only_wayland_sessions_are_supported(self):
+        self.assertIsNone(unsupported({"WAYLAND_DISPLAY": "wayland-0"}))
+        self.assertIn("Wayland", unsupported({"DISPLAY": ":0"}))
+        self.assertIn("Wayland", unsupported({"WAYLAND_DISPLAY": ""}))
 
 
 if __name__ == "__main__":

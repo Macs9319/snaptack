@@ -1,4 +1,4 @@
-"""Grab the whole desktop and split it into one image per monitor."""
+"""Screenshot capture: one image per monitor, from the desktop's portal."""
 import os
 from dataclasses import dataclass
 from urllib.parse import unquote, urlparse
@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlparse
 import cairo
 from gi.repository import Gdk, Gio, GLib
 
-from . import APP_ID, native
+from . import APP_ID
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
@@ -84,23 +84,13 @@ def register(bus, then):
              None, Gio.DBusCallFlags.NONE, 6000, None, on_reply)
 
 
-def grab(bus, done):
-    """Capture the desktop, then call done(shots, error_message).
+def screenshot_capture(bus, done):
+    """Capture every monitor, then call done(shots, error_message).
 
     shots: a MonitorShot for each monitor, or None."""
-    if not os.environ.get("WAYLAND_DISPLAY"):
-        root = Gdk.get_default_root_window()
-        pixbuf = Gdk.pixbuf_get_from_window(
-            root, 0, 0, root.get_width(), root.get_height())
-        if pixbuf:
-            done(split_monitors(native.pixbuf_to_surface(pixbuf)), None)
-        else:
-            done(None, "The X server refused the screen capture.")
-        return
-
     def registered(available):
         if available:
-            _grab_portal(bus, done)
+            _ask_portal(bus, done)
         else:
             wake_portal(bus)
             done(None, "Ubuntu's screenshot service is not responding yet. "
@@ -149,7 +139,7 @@ class Request:
                           Gio.DBusCallFlags.NONE, -1, None, None)
 
 
-def _grab_portal(bus, done):
+def _ask_portal(bus, done):
     def answered(code, results, error):
         if code is None:
             done(None, f"The screenshot service failed: {error}")

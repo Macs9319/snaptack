@@ -1,4 +1,4 @@
-"""The frozen-screen overlay: select a region, annotate it, choose an action."""
+"""The overlay on the frozen screen: select a region, annotate it, choose an action."""
 import cairo
 from gi.repository import Gdk, GdkX11, GLib, Gtk
 
@@ -18,7 +18,7 @@ TOOLS = [("rect", "Rectangle (1)"), ("ellipse", "Ellipse (2)"),
 ACTIONS = [("undo", "Undo (Ctrl+Z)"), ("redo", "Redo (Ctrl+Y)"),
            ("cancel", "Cancel (Esc)"), ("save", "Save (Ctrl+S)"),
            ("pin", "Pin to screen (Ctrl+T)"), ("copy", "Copy (Enter)")]
-HINT = ("Drag to select   ·   Click for the whole screen   ·   "
+HINT = ("Drag to select   ·   Click for the whole monitor   ·   "
         "R last region   ·   C copy colour   ·   Esc cancel")
 CURSORS = {"nw": "nw-resize", "n": "n-resize", "ne": "ne-resize",
            "e": "e-resize", "se": "se-resize", "s": "s-resize",

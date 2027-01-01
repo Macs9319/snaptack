@@ -142,7 +142,7 @@ class App(Gtk.Application):
 
     @staticmethod
     def density():
-        """Screen pixels per logical pixel, for images of unknown origin."""
+        """Physical pixels per logical pixel, for images of unknown origin."""
         monitor = Gdk.Display.get_default().get_monitor(0)
         return float(monitor.get_scale_factor()) if monitor else 1.0
 
@@ -197,12 +197,12 @@ class App(Gtk.Application):
                 # That image shows our own window; take a clean one.
                 self.capturing = True
                 GLib.timeout_add(
-                    400, lambda: capture.grab(self.bus, self.on_captured) and False)
+                    400, lambda: capture.screenshot_capture(self.bus, self.on_captured) and False)
 
         def respond(_box, response):
             if response == Gtk.ResponseType.ACCEPT:
                 box.set_sensitive(False)
-                capture.grab(self.bus, answered)
+                capture.screenshot_capture(self.bus, answered)
             else:
                 box.destroy()
                 self.capturing = False
@@ -235,9 +235,32 @@ class App(Gtk.Application):
                         getattr(error, "message", str(error)))
 
 
+def unsupported(environ):
+    """Say why Snaptack cannot run in this session, or return None."""
+    if environ.get("WAYLAND_DISPLAY"):
+        return None
+    return ("Snaptack needs a Wayland session, which is what Ubuntu 26.04 "
+            "starts when you log in. This session is not one.")
+
+
+def refuse(reason):
+    print(f"snaptack: {reason}", file=sys.stderr)
+    if Gtk.init_check()[0]:     # started from an icon, nobody sees the above
+        box = Gtk.MessageDialog(
+            message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+            title=APP_NAME, text="Snaptack cannot start",
+            secondary_text=reason)
+        box.run()
+        box.destroy()
+    return 1
+
+
 def main():
     argv = sys.argv[1:]
     args = parser().parse_args(argv)        # report mistakes in this terminal
+    reason = unsupported(os.environ)
+    if reason:
+        return refuse(reason)
     path = getattr(args, "file", None) or getattr(args, "image", None)
     if path:
         # The running instance has another working directory.

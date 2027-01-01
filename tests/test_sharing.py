@@ -15,20 +15,20 @@ from snaptack import output, sharing
 from snaptack.geometry import Rect
 from snaptack.sharing import FasterSnips, Outcome
 
-SCREENS = [Rect(1536, 0, 3072, 1728), Rect(0, 0, 1536, 864)]
+MONITORS = [Rect(1536, 0, 3072, 1728), Rect(0, 0, 1536, 864)]
 
 
 class Streams(unittest.TestCase):
-    def test_streams_are_matched_to_screens_by_position(self):
+    def test_streams_are_matched_to_monitors_by_position(self):
         streams = [(41, {"position": (0, 0), "size": (1536, 864)}),
                    (42, {"position": (1536, 0), "size": (3072, 1728)})]
-        self.assertEqual(sharing.match(streams, SCREENS), [42, 41])
+        self.assertEqual(sharing.match(streams, MONITORS), [42, 41])
 
-    def test_every_screen_must_be_shared(self):
+    def test_every_monitor_must_be_shared(self):
         one = (41, {"position": (0, 0), "size": (1536, 864)})
         for streams in ([], [one], [one, one], [one, (42, {})],
                         [one, (42, {"position": (1536, 9), "size": (3072, 1728)})]):
-            self.assertIsNone(sharing.match(streams, SCREENS))
+            self.assertIsNone(sharing.match(streams, MONITORS))
 
     def test_frame_becomes_a_picture(self):
         pixels = bytes(range(4 * 2 * 3))
@@ -55,7 +55,7 @@ class Switch(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        self.screens, self.outcomes, self.tokens = "home", [], []
+        self.setup, self.outcomes, self.tokens = "home", [], []
 
         def share(_bus, token, done):
             self.tokens.append(token)
@@ -63,10 +63,10 @@ class Switch(unittest.TestCase):
 
         for target, name, value in (
                 (output, "CONFIG", os.path.join(home.name, "state.json")),
-                (sharing, "share", share),
-                (sharing, "layout", lambda: self.screens),
-                (sharing.capture, "grab",
-                 lambda _bus, done: done(["slow"], None))):
+                (sharing, "shared_capture", share),
+                (sharing, "monitor_setup", lambda: self.setup),
+                (sharing.capture, "screenshot_capture",
+                 lambda _bus, done: done(["screenshot"], None))):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -83,13 +83,13 @@ class Switch(unittest.TestCase):
         done.assert_called_once()
         return done.call_args.args
 
-    def turn_on(self, outcome=Outcome(["fast"], "token 1")):
+    def turn_on(self, outcome=Outcome(["shared"], "token 1")):
         self.outcomes.append(outcome)
         self.faster.toggle()
 
     def test_off_by_default_and_never_asks(self):
         self.assertFalse(self.faster.on)
-        self.assertEqual(self.snip(), (["slow"], None))
+        self.assertEqual(self.snip(), (["screenshot"], None))
         self.assertEqual(self.tokens, [])
 
     def test_permission_is_remembered_and_renewed(self):
@@ -98,8 +98,8 @@ class Switch(unittest.TestCase):
         self.changed.assert_called()
         self.restart()
         for n in (2, 3):
-            self.outcomes.append(Outcome(["fast"], f"token {n}"))
-            self.assertEqual(self.snip(), (["fast"], None))
+            self.outcomes.append(Outcome(["shared"], f"token {n}"))
+            self.assertEqual(self.snip(), (["shared"], None))
             self.restart()
         self.assertEqual(self.tokens, ["", "token 1", "token 2"])
         self.notify.assert_not_called()
@@ -107,13 +107,13 @@ class Switch(unittest.TestCase):
     def test_failure_still_snips_and_keeps_a_valid_permission(self):
         self.turn_on()
         self.outcomes.append(Outcome(None, "token 2"))
-        self.assertEqual(self.snip(), (["slow"], None))
+        self.assertEqual(self.snip(), (["screenshot"], None))
         self.assertTrue(self.faster.on)
 
     def test_withdrawn_permission_turns_it_off_and_says_so(self):
         self.turn_on()
         self.outcomes.append(Outcome(None, ""))
-        self.assertEqual(self.snip(), (["slow"], None))
+        self.assertEqual(self.snip(), (["screenshot"], None))
         self.assertFalse(self.faster.on)
         self.notify.assert_called_once()
         self.snip()
@@ -121,16 +121,16 @@ class Switch(unittest.TestCase):
 
     def test_each_monitor_setup_has_its_own_permission(self):
         self.turn_on()
-        self.screens = "office"
+        self.setup = "office"
         self.assertFalse(self.faster.on)
-        self.assertEqual(self.snip(), (["slow"], None))
-        self.screens = "home"
+        self.assertEqual(self.snip(), (["screenshot"], None))
+        self.setup = "home"
         self.assertTrue(self.faster.on)
 
     def test_refusing_leaves_it_off(self):
-        self.turn_on(Outcome(None, "", "Choose every screen."))
+        self.turn_on(Outcome(None, "", "Choose every monitor."))
         self.assertFalse(self.faster.on)
-        self.assertIn("Choose every screen.", self.notify.call_args.args)
+        self.assertIn("Choose every monitor.", self.notify.call_args.args)
 
     def test_setup_that_delivers_no_picture_stays_off(self):
         self.turn_on(Outcome(None, "token 1", "No picture."))
@@ -138,17 +138,17 @@ class Switch(unittest.TestCase):
 
     def test_turning_off_forgets_every_permission(self):
         self.turn_on()
-        self.screens = "office"
+        self.setup = "office"
         self.turn_on()
         self.faster.toggle()
         self.assertEqual(output.load_state()["sharing"], {})
 
     def test_snipping_while_the_permission_dialog_is_open(self):
-        with mock.patch.object(sharing, "share") as share:
+        with mock.patch.object(sharing, "shared_capture") as share:
             self.faster.toggle()
             self.faster.toggle()                    # no second dialog
             self.assertEqual(share.call_count, 1)
-            self.assertEqual(self.snip(), (["slow"], None))
+            self.assertEqual(self.snip(), (["screenshot"], None))
 
     def test_permissions_are_private(self):
         self.turn_on()

@@ -21,7 +21,7 @@ RealPin = pin.Pin
 
 class Window:
     """Stands in for a pin's window, so that tests do not need a screen."""
-    largest_x = None        # a smaller screen moves returning pins left
+    largest_x = None        # a smaller monitor moves returning pins left
     broken = None           # key of a pin that fails to appear
 
     def __init__(self, manager, key, pixbuf, position=None, density=1.0,

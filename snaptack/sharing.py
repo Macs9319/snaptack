@@ -1,9 +1,9 @@
-"""Faster captures through the desktop's screen sharing.
+"""Shared capture, which users know as "Faster snips".
 
-GNOME's screenshots arrive as PNG files, and compressing several large screens
+GNOME's screenshots arrive as PNG files, and compressing several large monitors
 takes seconds. Screen sharing hands over plain pixels instead. It needs its own
 permission, so it is used only after the user turns it on, and a failed attempt
-falls back to a normal screenshot.
+falls back to a screenshot capture.
 """
 import os
 import threading
@@ -17,7 +17,7 @@ from .geometry import Rect
 
 CAST = "org.freedesktop.portal.ScreenCast"
 SESSION = "org.freedesktop.portal.Session"
-TIMEOUT_MS = 3000       # a normal screenshot would be faster than waiting longer
+TIMEOUT_MS = 3000       # a screenshot capture is faster than waiting longer
 MONITORS, HIDE_CURSOR, UNTIL_REVOKED = 1, 1, 2      # values from the portal API
 
 
@@ -28,10 +28,10 @@ class Outcome:
     error: str = ""
 
 
-def layout():
+def monitor_setup():
     """Describe the connected monitors; each setup needs its own permission."""
     return " ".join(f"{m.get_model()}:{r.x},{r.y},{r.w}x{r.h}"
-                    for m, r in zip(_monitors(), _screens()))
+                    for m, r in zip(_monitors(), _areas()))
 
 
 def _monitors():
@@ -39,16 +39,16 @@ def _monitors():
     return [display.get_monitor(i) for i in range(display.get_n_monitors())]
 
 
-def _screens():
+def _areas():
     return [Rect(g.x, g.y, g.width, g.height)
             for g in (m.get_geometry() for m in _monitors())]
 
 
-def match(streams, screens):
-    """Return the stream id for each screen, or None if any is not shared."""
+def match(streams, monitors):
+    """Return the stream id for each monitor, or None if any is not shared."""
     shared = {(properties.get("position"), properties.get("size")): node
               for node, properties in streams}
-    nodes = [shared.get(((s.x, s.y), (s.w, s.h))) for s in screens]
+    nodes = [shared.get(((m.x, m.y), (m.w, m.h))) for m in monitors]
     return None if None in nodes else nodes
 
 
@@ -82,15 +82,15 @@ def load_gstreamer():
     return Gst
 
 
-def share(bus, token, done):
+def shared_capture(bus, token, done):
     """Take one picture of every monitor, then call done(Outcome).
 
     Without a token from an earlier call, GNOME asks the user for permission.
     """
-    _Share(bus, token, done).begin()
+    _SharedCapture(bus, token, done).begin()
 
 
-class _Share:
+class _SharedCapture:
     def __init__(self, bus, token, done):
         self.bus, self.token, self.done = bus, token, done
         self.session = None
@@ -98,7 +98,7 @@ class _Share:
         self.timer = 0
         self.finished = threading.Event()
         self.pictures = {}      # monitor index -> surface
-        self.screens = _screens()
+        self.monitors = _areas()
         self.new_token = token      # stays valid until the portal has used it
 
     def begin(self):
@@ -165,9 +165,9 @@ class _Share:
 
     def started(self, results):
         self.start_timer()
-        nodes = match(results.get("streams", []), self.screens)
+        nodes = match(results.get("streams", []), self.monitors)
         if not nodes:
-            self.finish(error="Choose every screen when Ubuntu asks.")
+            self.finish(error="Choose every monitor when Ubuntu asks.")
             return
         self.new_token = results.get("restore_token", "")
         if not self.new_token:
@@ -235,10 +235,10 @@ class _Share:
 
     def collect(self, index, surface):
         self.pictures[index] = surface
-        if self.done and len(self.pictures) == len(self.screens):
+        if self.done and len(self.pictures) == len(self.monitors):
             self.finish([
-                capture.MonitorShot(i, s.x, s.y, s.w, s.h, self.pictures[i])
-                for i, s in enumerate(self.screens)])
+                capture.MonitorShot(i, m.x, m.y, m.w, m.h, self.pictures[i])
+                for i, m in enumerate(self.monitors)])
         return False
 
     def finish(self, shots=None, error=""):
@@ -265,12 +265,12 @@ class FasterSnips:
         self.asking = False
 
     def _token(self):
-        token = self.state["sharing"].get(layout())
+        token = self.state["sharing"].get(monitor_setup())
         return token if isinstance(token, str) else ""
 
-    def _remember(self, screens, token):
-        tokens = {k: v for k, v in self.state["sharing"].items() if k != screens}
-        self.state["sharing"] = {**tokens, screens: token} if token else tokens
+    def _remember(self, setup, token):
+        tokens = {k: v for k, v in self.state["sharing"].items() if k != setup}
+        self.state["sharing"] = {**tokens, setup: token} if token else tokens
         output.save_state(self.state)
         self.changed()
 
@@ -296,25 +296,25 @@ class FasterSnips:
             output.save_state(self.state)
             self.changed()
             return
-        self.asking, screens = True, layout()
+        self.asking, setup = True, monitor_setup()
 
         def answered(outcome):
             self.asking = False
-            self._remember(screens, outcome.token if outcome.shots else "")
+            self._remember(setup, outcome.token if outcome.shots else "")
             if not outcome.shots:
                 self.notify("Faster snips are still off", outcome.error)
 
-        share(self.bus, "", answered)
+        shared_capture(self.bus, "", answered)
 
     def grab(self, done):
         """Capture the desktop, then call done(shots, error_message)."""
-        token, screens = self._token(), layout()
+        token, setup = self._token(), monitor_setup()
         if not token:
-            capture.grab(self.bus, done)
+            capture.screenshot_capture(self.bus, done)
             return
 
         def answered(outcome):
-            self._remember(screens, outcome.token)
+            self._remember(setup, outcome.token)
             if not outcome.token:
                 self.notify("Faster snips were turned off",
                             f"{outcome.error} Snips still work, only slower. "
@@ -322,6 +322,6 @@ class FasterSnips:
             if outcome.shots:
                 done(outcome.shots, None)
             else:
-                capture.grab(self.bus, done)
+                capture.screenshot_capture(self.bus, done)
 
-        share(self.bus, token, answered)
+        shared_capture(self.bus, token, answered)

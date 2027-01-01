@@ -11,7 +11,7 @@ from .geometry import Rect, on_screen
 from .store import Placement
 
 BORDER = 1
-MAX_SIDE = 32_000   # screen pixels; neither cairo nor X11 can go beyond 32767
+MAX_SIDE = 32_000   # physical pixels; neither cairo nor X11 can go beyond 32767
 APPEAR_MS = 300     # give the window manager this long to place a window
 SETTLE_MS = 250     # store a pin once it has stopped changing for this long
 
@@ -59,7 +59,7 @@ class Pin(Gtk.Window):
             w, h = self.logical_size()
             x, y = on_screen(
                 Rect(round(returning.x) - BORDER, round(returning.y) - BORDER,
-                     w + 2 * BORDER, h + 2 * BORDER), connected_screens())
+                     w + 2 * BORDER, h + 2 * BORDER), monitor_areas())
             self.returned_to = x + BORDER, y + BORDER
         else:
             self.set_zoom(1.0)
@@ -80,9 +80,9 @@ class Pin(Gtk.Window):
         self.present_with_time(GdkX11.x11_get_server_time(self.get_window()))
 
     def show_at(self, x, y):
-        """Show the pin exactly there, even if it is partly off the screen.
+        """Show the pin exactly there, even if it is partly off the monitor.
 
-        GNOME pushes windows that appear fully inside the screen, except docks,
+        GNOME pushes windows that appear fully inside a monitor, except docks,
         so be a dock until it has placed the window.
         """
         self.set_type_hint(Gdk.WindowTypeHint.DOCK)
@@ -263,7 +263,7 @@ ARROW_KEYS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0),
               Gdk.KEY_Up: (0, -1), Gdk.KEY_Down: (0, 1)}
 
 
-def connected_screens():
+def monitor_areas():
     """The Rect of each monitor without its top bar or dock."""
     display = Gdk.Display.get_default()
     monitors = [display.get_monitor(i) for i in range(display.get_n_monitors())]
