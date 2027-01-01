@@ -205,7 +205,7 @@ starting at login that you set up from a checkout run that checkout. *Quiet snip
 needs the package.
 
 To build the package, install the tools once with
-`sudo apt install dpkg-dev debhelper dh-python`. Then run this, which puts
+`sudo apt install build-essential debhelper dh-python`. Then run this, which puts
 `snaptack_<version>_all.deb` in the folder above:
 
 ```bash
