@@ -3,6 +3,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from dataclasses import replace
@@ -80,6 +81,26 @@ class KeptPins(unittest.TestCase):
                 self.store.update("1", PLACE)   # a late move must not revive it
                 self.assertEqual(self.after_restart(), [])
                 self.assertEqual(os.listdir(self.folder), [])
+
+    def test_deleting_takes_half_written_files_too(self):
+        for delete in (lambda: self.store.remove("1"), self.store.clear):
+            writing, resume = threading.Event(), threading.Event()
+
+            def pause(_fd):
+                writing.set()
+                resume.wait(20)
+
+            with mock.patch.object(os, "fsync", pause):
+                self.store.save("1", image(), PLACE)
+                self.assertTrue(writing.wait(20))
+                delete()
+                left = os.listdir(self.folder)
+                self.store.save("1", image(5, 5), PLACE)    # kept again
+                resume.set()
+                [pin] = self.after_restart()
+            self.assertEqual(left, [])
+            self.assertEqual(pin.pixbuf.get_width(), 5)
+            self.store.remove("1")
 
     def test_other_accounts_cannot_open_kept_pins(self):
         old = os.umask(0)                       # the most permissive setting

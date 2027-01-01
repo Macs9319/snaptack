@@ -21,6 +21,7 @@ class Pin(Gtk.Window):
         self.density = density      # image pixels per logical pixel at 100%
         self.zoom = 1.0
         self.click_through = False
+        self.marked_temporary = False      # the user ticked "Don't keep this pin"
         self.hidden_position = None       # position while hidden
         self.raised_at = time.time()
         self.set_decorated(False)
@@ -59,7 +60,11 @@ class Pin(Gtk.Window):
             self.set_position(Gtk.WindowPosition.CENTER)
         if returning:       # don't take the keyboard focus at login
             self.set_focus_on_map(False)
-            self.show()
+            if manager.hidden:
+                self.hidden_position = (round(position[0]) - BORDER,
+                                        round(position[1]) - BORDER)
+            else:
+                self.show()
             return
         self.realize()
         # A current timestamp puts the new pin above the existing ones.
@@ -99,6 +104,8 @@ class Pin(Gtk.Window):
         ctx = cairo.Context(surface)
         ctx.set_source_rgba(1.0, 0.48, 0.35, 0.9)
         ctx.set_line_width(BORDER)
+        if not self.manager.keeps(self):
+            ctx.set_dash([6, 4])
         ctx.rectangle(BORDER / 2, BORDER / 2, w + BORDER, h + BORDER)
         ctx.stroke()
         ctx.rectangle(BORDER, BORDER, w, h)
@@ -121,7 +128,7 @@ class Pin(Gtk.Window):
     def transform(self, pixbuf):
         self.pixbuf = pixbuf
         self.refresh()
-        self.manager.redrawn(self)
+        self.manager.keep(self)
 
     def rotate(self, clockwise):
         turn = GdkPixbuf.PixbufRotation
@@ -207,12 +214,18 @@ class Pin(Gtk.Window):
             ("100% opacity", lambda: self.fade_to(1.0)),
             ("Click-through (undo from the tray)",
              lambda: self.set_click_through(True)),
+            ("Don't keep this pin",
+             lambda: self.manager.set_temporary(self, not self.marked_temporary),
+             self.marked_temporary),
             None, ("Close", self.dismiss)]
         for entry in entries:
             if entry is None:
                 menu.append(Gtk.SeparatorMenuItem())
                 continue
-            item = Gtk.MenuItem(label=entry[0])
+            if len(entry) > 2:      # a tick-box; the third item is its state
+                item = Gtk.CheckMenuItem(label=entry[0], active=entry[2])
+            else:
+                item = Gtk.MenuItem(label=entry[0])
             item.connect("activate", lambda _i, run=entry[1]: run())
             menu.append(item)
         menu.show_all()
@@ -225,37 +238,78 @@ ARROW_KEYS = {Gdk.KEY_Left: (-1, 0), Gdk.KEY_Right: (1, 0),
 
 
 class PinManager:
-    def __init__(self, state, store):
-        self.state, self.store = state, store
+    def __init__(self, state, store, on_shown=lambda: None):
+        """on_shown: called when hidden pins are shown again."""
+        self.state, self.store, self.on_shown = state, store, on_shown
         self.pins = []
         self._settling = {}     # pin -> timer that will store its placement
-        self.hidden = False
+
+    @property
+    def hidden(self):
+        return self.state["hidden"]
+
+    @property
+    def keeping(self):
+        """Whether pins are kept unless the user makes them temporary."""
+        return self.state["keep_pins"]
+
+    def _remember(self, name, value):
+        if self.state[name] != value:
+            self.state[name] = value
+            output.save_state(self.state)
+
+    def keeps(self, pin):
+        return self.keeping and not pin.marked_temporary
+
+    def set_temporary(self, pin, temporary):
+        pin.marked_temporary = temporary
+        if temporary:
+            self._stop_settling(pin)
+            self.store.remove(pin.key)
+        else:
+            self.keep(pin)
+        pin.refresh()       # the border shows whether it is kept
+
+    def set_keeping(self, keeping):
+        self._remember("keep_pins", keeping)
+        if not keeping:
+            self.store.clear()
+        for pin in self.pins:
+            self.keep(pin)
+            pin.refresh()
 
     def add(self, pixbuf, position=None, density=1.0):
         if self.hidden:
             self.toggle()
         pin = Pin(self, str(time.time_ns()), pixbuf, position, density)
         self.pins.append(pin)
-        self.redrawn(pin)
+        self.keep(pin)
         return pin
 
     def bring_back(self):
-        """Show the kept pins from the last run."""
+        """Bring back the kept pins from the last run, hidden if they were."""
+        if not self.keeping:
+            self.store.clear()      # in case it stopped before deleting them
         for kept in self.store.load():
             self.pins.append(Pin(self, kept.key, kept.pixbuf,
                                  returning=kept.placement))
+        self._remember("hidden", self.hidden and bool(self.pins))
 
     def placed(self, pin):
         """A pin moved, zoomed or faded: store that once it settles."""
-        if pin not in self.pins or pin.hidden_position:
+        if pin not in self.pins or pin.hidden_position or not self.keeps(pin):
             return
-        if pin in self._settling:
-            GLib.source_remove(self._settling[pin])
+        self._stop_settling(pin)
         self._settling[pin] = GLib.timeout_add(SETTLE_MS, self._settled, pin)
 
-    def redrawn(self, pin):
-        """A pin's image changed."""
-        self.store.save(pin.key, pin.pixbuf, pin.placement())
+    def keep(self, pin):
+        """Store a pin's image and placement, unless it is temporary."""
+        if self.keeps(pin):
+            self.store.save(pin.key, pin.pixbuf, pin.placement())
+
+    def _stop_settling(self, pin):
+        if pin in self._settling:
+            GLib.source_remove(self._settling.pop(pin))
 
     def _settled(self, pin):
         del self._settling[pin]
@@ -272,12 +326,14 @@ class PinManager:
         """Drop a closed pin and its stored copy."""
         if pin in self.pins:
             self.pins.remove(pin)
-            if pin in self._settling:
-                GLib.source_remove(self._settling.pop(pin))
+            self._stop_settling(pin)
             self.store.remove(pin.key)
+            if self.hidden and not self.pins:
+                self.toggle()       # nothing is left to be hidden
 
     def toggle(self):
-        self.hidden = not self.hidden and bool(self.pins)
+        was_hidden = self.hidden
+        self._remember("hidden", not was_hidden and bool(self.pins))
         for pin in self.pins:
             if self.hidden:
                 pin.hidden_position = pin.get_position()
@@ -286,6 +342,8 @@ class PinManager:
                 position, pin.hidden_position = pin.hidden_position, None
                 pin.show()
                 pin.move(*position)
+        if was_hidden:
+            self.on_shown()
 
     def restore_input(self):
         for pin in self.pins:

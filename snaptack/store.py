@@ -70,8 +70,20 @@ class PinStore:
         with self._changed:
             self._keys.discard(key)
             self._pending.pop(key, None)
-            for extension in (".json", ".png"):
+            for extension in (".json", ".png", ".json.tmp", ".png.tmp"):
                 self._delete(key + extension)
+
+    def clear(self):
+        """Delete every stored copy now, including any that did not load."""
+        with self._changed:
+            self._keys.clear()
+            self._pending.clear()
+            try:
+                names = os.listdir(self._folder)
+            except OSError:         # no usable folder, so nothing is stored
+                return
+            for name in names:
+                self._delete(name)
 
     def flush(self, timeout):
         """Wait until everything is on disk. Returns False on timeout."""
@@ -134,22 +146,29 @@ class PinStore:
         if pixbuf:
             _ok, data = pixbuf.save_to_bufferv("png", ["compression"], ["1"])
             files = {".png": data, **files}     # the image must exist first
-        # Encoding and disk access are slow, so only the renames take the lock.
+        # Encoding and writing are slow, so only creating and renaming files
+        # take the lock. Deleting a pin then finds every file there is.
         opener = lambda path, flags: os.open(path, flags, 0o600)
+        unfinished = {self._path(key + extension + ".tmp"): data
+                      for extension, data in files.items()}
         try:
-            if key not in self._keys:           # closed while encoding
-                return
-            for extension, data in files.items():
-                with open(self._path(key + extension + ".tmp"), "wb",
-                          opener=opener) as f:
+            with self._changed:
+                if key not in self._keys:       # deleted while encoding
+                    return
+                for path in unfinished:
+                    open(path, "wb", opener=opener).close()
+            for path, data in unfinished.items():
+                with open(path, "r+b") as f:
                     f.write(data)
                     f.flush()
                     os.fsync(f.fileno())
             with self._changed:
-                if key in self._keys:       # not closed while writing
-                    for extension in files:
-                        path = self._path(key + extension)
-                        os.replace(path + ".tmp", path)
+                for path in unfinished:
+                    os.replace(path, path.removesuffix(".tmp"))
+        except FileNotFoundError:
+            if os.path.isdir(self._folder):     # deleted while writing
+                return
+            raise
         finally:
             for extension in files:
                 self._delete(key + extension + ".tmp")

@@ -8,7 +8,8 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
 PINS = os.path.join(GLib.get_user_state_dir(), "snaptack", "pins")
-DEFAULTS = {"color": 0, "width": 4, "folder": ""}
+DEFAULTS = {"color": 0, "width": 4, "folder": "",
+            "keep_pins": True, "hidden": False}
 MAX_FILE_BYTES = 200 * 1024 * 1024
 MAX_PIXELS = 100_000_000        # about 400 MB once decoded
 
@@ -56,8 +57,10 @@ def load_image(path, max_bytes=None):
 def save_state(state):
     try:
         os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
-        with open(CONFIG, "w") as f:
+        # Replace the file whole: losing it would turn keeping pins back on.
+        with open(CONFIG + ".tmp", "w") as f:
             json.dump(state, f)
+        os.replace(CONFIG + ".tmp", CONFIG)
     except OSError:
         pass
 

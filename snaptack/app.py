@@ -5,7 +5,7 @@ import sys
 
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
-from . import APP_ID, APP_NAME, __version__, capture, native, output
+from . import APP_ID, APP_NAME, __version__, capture, native, output, shortcuts
 from .overlay import SnipSession
 from .pin import PinManager
 from .store import PinStore
@@ -58,7 +58,9 @@ class App(Gtk.Application):
             Gdk.Screen.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.state = output.load_state()
-        self.pins = PinManager(self.state, PinStore(output.PINS))
+        self.pins = PinManager(
+            self.state, PinStore(output.PINS),
+            on_shown=lambda: self.withdraw_notification("hidden"))
         self.bus = self.get_dbus_connection()
         capture.wake_portal(self.bus)
         # The launcher script triggers these over D-Bus, which skips the cost
@@ -74,9 +76,14 @@ class App(Gtk.Application):
             ("Pin clipboard", self.paste), None,
             ("Hide / show pins", self.pins.toggle),
             ("Make pins clickable again", self.pins.restore_input),
-            ("Close all pins", self.pins.close_all), None,
+            ("Close all pins", self.pins.close_all),
+            ("Keep pins after restart",
+             lambda: self.pins.set_keeping(not self.pins.keeping),
+             lambda: self.pins.keeping), None,
             ("Quit", self.quit)], self.snip)
         self.pins.bring_back()
+        # Wait, in case the command that started Snaptack shows the pins.
+        GLib.idle_add(self.remind_of_hidden_pins)
 
     def do_shutdown(self):
         if hasattr(self, "pins"):
@@ -100,10 +107,22 @@ class App(Gtk.Application):
             self.quit()
         return 0
 
-    def notify(self, title, body):
+    def notify(self, title, body, kind="status"):
+        """Show a notification, replacing any earlier one of its kind."""
         note = Gio.Notification.new(title)
         note.set_body(body)
-        self.send_notification("status", note)
+        self.send_notification(kind, note)
+
+    def remind_of_hidden_pins(self):
+        if self.pins.hidden:
+            count = len(self.pins.pins)
+            title, them = (("1 pin is hidden", "it") if count == 1
+                           else (f"{count} pins are hidden", "them"))
+            keys = shortcuts.label("toggle")
+            how = (f"Press {keys}" if keys
+                   else "Choose \u201cHide / show pins\u201d in the tray menu")
+            self.notify(title, f"{how} to show {them}.", "hidden")
+        return False
 
     @staticmethod
     def density():

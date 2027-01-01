@@ -12,7 +12,8 @@ save it, or pin it so it floats above your other windows.
   pixelation, text and numbered steps, with undo and redo.
 - **Pin** snips, images or clipboard text on top of everything. Move, zoom,
   fade, rotate and flip them, or let clicks pass through.
-- **Kept**: pins come back after you log out or restart.
+- **Kept**: pins come back after you log out or restart, unless you choose
+  otherwise.
 - **Quiet**: no flash or shutter sound for Snaptack's own captures.
 - **No extra packages** on a standard Ubuntu Desktop install.
 
@@ -97,13 +98,23 @@ tray menu to get it back.
 
 Pins come back where you left them after you quit Snaptack, log out or restart.
 Click-through is switched off when they return. Closing a pin deletes its stored
-copy.
+copy. Pins that were hidden return hidden, and a notification tells you which
+shortcut shows them.
+
+To make one pin temporary, right-click it and tick *Don't keep this pin*. Its
+stored copy is deleted at once, its border becomes dashed, and it is gone once
+Snaptack stops. Untick it to keep the pin again.
+
+To never store pins, turn off *Keep pins after restart* in the tray menu. This
+deletes all stored copies at once. Open pins stay on screen, but they and any
+new pins are temporary. Turning it back on keeps all open pins except those with
+*Don't keep this pin* ticked.
 
 > [!IMPORTANT]
 > Kept pins are stored **unencrypted** in `~/.local/state/snaptack/pins`. Other
 > ordinary user accounts cannot open that folder. Programs you run,
 > administrators of the computer, and anyone who can read its disk directly can.
-> Close pins that show private things.
+> Close pins that show private things, or make them temporary.
 
 ## Command line
 
