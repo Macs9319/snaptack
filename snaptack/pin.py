@@ -6,7 +6,7 @@ from dataclasses import replace
 import cairo
 from gi.repository import Gdk, GdkPixbuf, GdkX11, GLib, Gtk
 
-from . import native, output
+from . import native, output, reading
 from .geometry import Rect, on_screen
 from .store import Placement
 
@@ -28,6 +28,7 @@ class Pin(Gtk.Window):
         self.click_through = False
         self.marked_temporary = False      # the user ticked "Don't keep this pin"
         self.hidden_position = None       # position while hidden
+        self.job = None                   # cancels the reading of text under way
         self.raised_at = time.time()
         self.set_decorated(False)
         self.set_resizable(False)
@@ -50,6 +51,7 @@ class Pin(Gtk.Window):
         self.connect("configure-event", self.on_moved)
         self.connect("focus-in-event", self.on_raised)
         self.connect("delete-event", lambda *_: self.dismiss() or True)
+        self.connect("destroy", lambda _pin: self.stop_reading())
         if returning:
             self.density = max(0.1, min(10, returning.density))
             self.raised_at = returning.raised_at
@@ -172,6 +174,36 @@ class Pin(Gtk.Window):
         self.click_through = enabled
         native.set_click_through(self, enabled)
 
+    # ---- recognised text -----------------------------------------------
+
+    def copy_text(self):
+        """Read the text in the image, whatever its zoom and opacity."""
+        self.stop_reading()
+        try:
+            surface = native.pixbuf_to_surface(self.pixbuf, paper=(1, 1, 1))
+        except cairo.Error:
+            self.manager.on_read(None, reading.TOO_LARGE)
+            return
+        self.job = reading.read(surface, self.on_read)
+        self.show_busy(True)
+
+    def on_read(self, text, error):
+        self.job = None
+        self.show_busy(False)
+        self.manager.on_read(text, error)
+
+    def stop_reading(self):
+        if self.job:
+            self.job.cancel()
+            self.job = None
+            self.show_busy(False)
+
+    def show_busy(self, busy):
+        window = self.get_window()
+        if window:
+            window.set_cursor(Gdk.Cursor.new_from_name(
+                self.get_display(), "progress") if busy else None)
+
     # ---- input ---------------------------------------------------------
 
     def on_press(self, _widget, event):
@@ -200,8 +232,11 @@ class Pin(Gtk.Window):
     def on_key(self, _widget, event):
         key = Gdk.keyval_to_lower(event.keyval)
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        shift = event.state & Gdk.ModifierType.SHIFT_MASK
         if key in (Gdk.KEY_Escape, Gdk.KEY_Delete):
             self.dismiss()
+        elif ctrl and shift and key == Gdk.KEY_c:
+            self.copy_text()
         elif ctrl and key == Gdk.KEY_c:
             output.copy_image(self.pixbuf)
         elif ctrl and key == Gdk.KEY_s:
@@ -229,6 +264,7 @@ class Pin(Gtk.Window):
         menu = Gtk.Menu()
         entries = [
             ("Copy", lambda: output.copy_image(self.pixbuf)),
+            ("Copy text", self.copy_text),
             ("Save as…", self.save), None,
             ("Original size", lambda: self.set_zoom(1.0)),
             ("Rotate left", lambda: self.rotate(False)),
@@ -272,9 +308,13 @@ def monitor_areas():
 
 
 class PinManager:
-    def __init__(self, state, store, on_shown=lambda: None):
-        """on_shown: called when hidden pins are shown again."""
+    def __init__(self, state, store, on_shown=lambda: None,
+                 on_read=lambda text, error: None):
+        """on_shown: called when hidden pins are shown again.
+        on_read: called with the recognised text of a pin, see reading.read().
+        """
         self.state, self.store, self.on_shown = state, store, on_shown
+        self.on_read = on_read
         self.pins = []
         self._settling = {}     # pin -> timer that will store its placement
 
@@ -388,6 +428,10 @@ class PinManager:
     def restore_input(self):
         for pin in self.pins:
             pin.set_click_through(False)
+
+    def stop_reading(self):
+        for pin in self.pins:
+            pin.stop_reading()
 
     def close_all(self):
         for pin in list(self.pins):

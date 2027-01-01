@@ -2,7 +2,7 @@
 import cairo
 from gi.repository import Gdk, GdkX11, GLib, Gtk
 
-from . import icons, native, output
+from . import icons, native, output, reading
 from .geometry import Rect
 from .shapes import Shape, render
 
@@ -17,7 +17,10 @@ TOOLS = [("rect", "Rectangle (1)"), ("ellipse", "Ellipse (2)"),
          ("text", "Text (8)"), ("step", "Numbered step (9)")]
 ACTIONS = [("undo", "Undo (Ctrl+Z)"), ("redo", "Redo (Ctrl+Y)"),
            ("cancel", "Cancel (Esc)"), ("save", "Save (Ctrl+S)"),
-           ("pin", "Pin to screen (Ctrl+T)"), ("copy", "Copy (Enter)")]
+           ("pin", "Pin to screen (Ctrl+T)"),
+           ("read", "Copy text (Ctrl+Shift+C)"), ("copy", "Copy (Enter)")]
+READING = "Reading text…   ·   Esc stop"
+NO_TEXT = "No text found"
 HINT = ("Drag to select   ·   Click for the whole monitor   ·   "
         "R last region   ·   C copy colour   ·   Esc cancel")
 CURSORS = {"nw": "nw-resize", "n": "n-resize", "ne": "ne-resize",
@@ -44,12 +47,13 @@ class SnipSession:
             if other is not window:
                 other.reset()
 
-    def finish(self, action=None, pixbuf=None, origin=None, scale=1.0):
+    def finish(self, action=None, result=None, origin=None, scale=1.0):
+        """result: the recognised text for "read", else the image."""
         output.save_state(self.state)
         windows, self.windows = self.windows, []
         for w in windows:
             w.destroy()
-        self.on_done(action, pixbuf, origin, scale)
+        self.on_done(action, result, origin, scale)
 
 
 class OverlayWindow(Gtk.Window):
@@ -67,6 +71,8 @@ class OverlayWindow(Gtk.Window):
         self.pointer = None
         self.editor = None          # live Gtk.TextView for the text tool
         self.hex_mode = True
+        self.job = None             # cancels the reading of text under way
+        self.message = None         # shown on the selection
         self._pending = 0
 
         self.dimmed = cairo.ImageSurface(cairo.FORMAT_RGB24, *self.size)
@@ -129,6 +135,7 @@ class OverlayWindow(Gtk.Window):
         return False
 
     def on_destroy(self, _widget):
+        self.stop_reading()
         if self._pending:
             GLib.source_remove(self._pending)
             self._pending = 0
@@ -239,6 +246,7 @@ class OverlayWindow(Gtk.Window):
         self.redraw()
 
     def reset(self):
+        self.stop_reading()
         self.drop_editor()
         self.sel = self.tool = self.drag = self.current = None
         self.shapes.clear()
@@ -248,7 +256,7 @@ class OverlayWindow(Gtk.Window):
         self.redraw()
 
     def select(self, rect):
-        self.sel = rect
+        self.sel, self.message = rect, None
         self.place_toolbar()
         self.redraw()
 
@@ -262,6 +270,7 @@ class OverlayWindow(Gtk.Window):
         if name == "cancel":
             self.session.finish()
             return
+        self.message = None
         self.commit_text()
         if name in ("undo", "redo"):
             source, target = ((self.shapes, self.redo_stack) if name == "undo"
@@ -273,14 +282,44 @@ class OverlayWindow(Gtk.Window):
             return
         if not self.sel:
             return
-        pixbuf = native.surface_to_pixbuf(render(self.base, self.shapes, self.sel))
+        image = render(self.base, self.shapes, self.sel)
         SnipSession.last_region = (self.shot.index, self.sel)
+        if name == "read":
+            self.start_reading(image)
+            return
+        pixbuf = native.surface_to_pixbuf(image)
         if name == "save" and not output.save_dialog(
                 self, pixbuf, self.session.state):
             return
         origin = (self.shot.x + self.sel.x / self.f,
                   self.shot.y + self.sel.y / self.f)
         self.session.finish(name, pixbuf, origin, self.f)
+
+    # ---- recognised text -----------------------------------------------
+
+    def start_reading(self, image):
+        self.drag = self.current = None     # the selection stays as it is now
+        self.place_toolbar()
+        self.toolbar.set_sensitive(False)
+        self.message = READING
+        self.job = reading.read(image, self.on_read)
+        self.redraw()
+
+    def on_read(self, text, error):
+        self.job = None
+        if text:
+            self.session.finish("read", text)
+            return
+        self.stop_reading()
+        self.message = error or NO_TEXT
+
+    def stop_reading(self):
+        """Back to the selection, whether or not it was being read."""
+        if self.job:
+            self.job.cancel()
+        self.job = self.message = None
+        self.toolbar.set_sensitive(True)
+        self.redraw()
 
     # ---- text tool -----------------------------------------------------
 
@@ -332,6 +371,11 @@ class OverlayWindow(Gtk.Window):
 
     def on_press(self, _widget, event):
         x, y = self.position(event)
+        if self.job:
+            if event.button == 3:
+                self.stop_reading()
+            return True
+        self.message = None
         if event.button == 3:
             # Step back: selection first, then the whole snip.
             if self.sel:
@@ -420,6 +464,8 @@ class OverlayWindow(Gtk.Window):
         return False
 
     def on_scroll(self, _widget, event):
+        if self.job:
+            return True
         if self.sel and event.direction == Gdk.ScrollDirection.UP:
             self.set_width(self.width + 1)
         elif self.sel and event.direction == Gdk.ScrollDirection.DOWN:
@@ -453,6 +499,10 @@ class OverlayWindow(Gtk.Window):
         ctrl = bool(event.state & Gdk.ModifierType.CONTROL_MASK)
         shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
         enter = key in (Gdk.KEY_Return, Gdk.KEY_KP_Enter)
+        if self.job:
+            if key == Gdk.KEY_Escape:
+                self.stop_reading()
+            return True
         if self.editor:
             if key == Gdk.KEY_Escape:
                 self.drop_editor()
@@ -463,6 +513,8 @@ class OverlayWindow(Gtk.Window):
             return False        # everything else is typing
         if key == Gdk.KEY_Escape:
             self.act("cancel")
+        elif ctrl and shift and key == Gdk.KEY_c:
+            self.act("read")
         elif enter or (ctrl and key == Gdk.KEY_c):
             self.act("copy")
         elif ctrl and key == Gdk.KEY_s:
@@ -569,13 +621,16 @@ class OverlayWindow(Gtk.Window):
             ctx.stroke()
         y = s.y - 28 * f
         self._label(ctx, f"{s.w} × {s.h}", s.x, y if y > 0 else s.y + 6 * f)
+        if self.message:
+            self._label(ctx, self.message, s.x + s.w / 2,
+                        s.y + s.h / 2 - 11 * f, centered=True)
 
     def _label(self, ctx, content, x, y, centered=False):
         f, pad = self.f, 6 * self.f
         font = f"Sans {round(12 * f)}px"
         w, h = native.text(ctx, content, font, draw=False)
         if centered:
-            x -= w / 2 + pad
+            x = max(0, min(x - w / 2 - pad, self.size[0] - w - 2 * pad))
         ctx.set_source_rgba(0.1, 0.1, 0.13, 0.88)
         ctx.rectangle(x, y, w + 2 * pad, h + pad)
         ctx.fill()

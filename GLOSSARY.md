@@ -21,6 +21,10 @@ _Avoid_: Saved pin, persistent pin
 A pin that is gone once Snaptack stops.
 _Avoid_: Unsaved pin, private pin
 
+**Recognised text**:
+Text that Snaptack reads from the image of a snip or pin, as it is shown, so that it can be copied. Users see the action as "Copy text". The Text tool is something else: it writes on a snip.
+_Avoid_: OCR text, extracted text, scanned text
+
 **Monitor**:
 One physical display. "Screen" means everything the user sees, or is part of a fixed phrase such as "on screen" or "screen sharing".
 _Avoid_: Screen, display

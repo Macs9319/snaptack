@@ -5,7 +5,7 @@ import sys
 
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
-from . import APP_ID, APP_NAME, __version__, capture, native, output, report, sharing
+from . import APP_ID, APP_NAME, __version__, capture, native, output, reading, report, sharing
 from .desktop import PACKAGED, PROGRAM, LoginStart, QuietExtension
 from .legacy import ScriptInstall
 from .overlay import SnipSession
@@ -76,7 +76,8 @@ class App(Gtk.Application):
             self.state,
             PinStore(output.PINS, on_failure=lambda reason: GLib.idle_add(
                 self.warn_not_stored, reason)),
-            on_shown=lambda: self.withdraw_notification("hidden"))
+            on_shown=lambda: self.withdraw_notification("hidden"),
+            on_read=self.on_read)
         self.bus = self.get_dbus_connection()
         capture.wake_portal(self.bus)
         # The launcher script triggers these over D-Bus, which skips the cost
@@ -110,7 +111,10 @@ class App(Gtk.Application):
             GLib.idle_add(self.show_welcome)    # unless this is only "quit"
 
     def do_shutdown(self):
+        if self.session:
+            self.session.finish()       # also stops a reading under way
         if hasattr(self, "pins"):
+            self.pins.stop_reading()
             self.pins.finish_storing()
         Gtk.Application.do_shutdown(self)
 
@@ -244,13 +248,27 @@ class App(Gtk.Application):
         box.realize()
         box.present_with_time(GdkX11.x11_get_server_time(box.get_window()))
 
-    def on_snipped(self, action, pixbuf, origin, scale):
+    def on_snipped(self, action, result, origin, scale):
         self.session = None
         GLib.idle_add(self.faster.suggest)
         if action == "copy":
-            output.copy_image(pixbuf)
+            output.copy_image(result)
         elif action == "pin":
-            self.pins.add(pixbuf, origin, scale)
+            self.pins.add(result, origin, scale)
+        elif action == "read":
+            self.on_read(result, None)
+
+    def on_read(self, text, error):
+        """Copy recognised text, or say why there is none."""
+        if error:
+            self.notify("Could not read the text", error)
+        elif not text:
+            self.notify("No text found", "The clipboard has not changed.")
+        else:
+            output.copy_text(text)
+            # Only the amount: notifications stay in a list and can be seen
+            # on the lock screen.
+            self.notify("Text copied", reading.amount(text))
 
     def show_welcome(self):
         self.show_settings()

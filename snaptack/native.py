@@ -103,10 +103,13 @@ def surface_to_pixbuf(surface):
         GLib.Bytes.new(bytes(data)), GdkPixbuf.Colorspace.RGB, True, 8, w, h, stride)
 
 
-def pixbuf_to_surface(pixbuf):
+def pixbuf_to_surface(pixbuf, paper=(0, 0, 0)):
+    """paper: the colour behind transparent images."""
     surface = cairo.ImageSurface(
         cairo.FORMAT_RGB24, pixbuf.get_width(), pixbuf.get_height())
     ctx = cairo.Context(surface)
+    ctx.set_source_rgb(*paper)
+    ctx.paint()
     set_source_pixbuf(ctx, pixbuf)
     ctx.paint()
     return surface
