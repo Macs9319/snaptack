@@ -9,13 +9,14 @@ from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 CONFIG = os.path.join(GLib.get_user_config_dir(), "snaptack", "state.json")
 PINS = os.path.join(GLib.get_user_state_dir(), "snaptack", "pins")
 DEFAULTS = {"color": 0, "width": 4, "folder": "",
-            "keep_pins": True, "hidden": False}
+            "keep_pins": True, "hidden": False,
+            "sharing": {}}        # monitor setup -> screen sharing permission
 MAX_FILE_BYTES = 200 * 1024 * 1024
 MAX_PIXELS = 100_000_000        # about 400 MB once decoded
 
 
 def load_state():
-    state = dict(DEFAULTS)
+    state = {**DEFAULTS, "sharing": {}}
     try:
         with open(CONFIG) as f:
             saved = json.load(f)
@@ -58,7 +59,8 @@ def save_state(state):
     try:
         os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
         # Replace the file whole: losing it would turn keeping pins back on.
-        with open(CONFIG + ".tmp", "w") as f:
+        private = lambda path, flags: os.open(path, flags, 0o600)
+        with open(CONFIG + ".tmp", "w", opener=private) as f:
             json.dump(state, f)
         os.replace(CONFIG + ".tmp", CONFIG)
     except OSError:

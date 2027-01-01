@@ -5,7 +5,7 @@ import sys
 
 from gi.repository import Gdk, GdkX11, Gio, GLib, Gtk
 
-from . import APP_ID, APP_NAME, __version__, capture, native, output, shortcuts
+from . import APP_ID, APP_NAME, __version__, capture, native, output, sharing, shortcuts
 from .overlay import SnipSession
 from .pin import PinManager
 from .store import PinStore
@@ -72,6 +72,8 @@ class App(Gtk.Application):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _p, run=run: run())
             self.add_action(action)
+        self.faster = sharing.FasterSnips(
+            self.bus, self.state, self.notify, lambda: self.tray.refresh())
         self.tray = Tray(self.bus, [
             ("Snip", self.snip),
             ("Snip in 3 seconds", lambda: self.snip(3)),
@@ -81,9 +83,15 @@ class App(Gtk.Application):
             ("Close all pins", self.pins.close_all),
             ("Keep pins after restart",
              lambda: self.pins.set_keeping(not self.pins.keeping),
-             lambda: self.pins.keeping), None,
+             lambda: self.pins.keeping),
+            ("Faster snips (uses screen sharing)", self.faster.toggle,
+             lambda: self.faster.on), None,
             ("Quit", self.quit)], self.snip)
+        # A permission only counts for the monitors it was given for.
+        Gdk.Screen.get_default().connect(
+            "monitors-changed", lambda _screen: self.tray.refresh())
         self.pins.bring_back()
+        GLib.idle_add(self.faster.prepare)
         # Wait, in case the command that started Snaptack shows the pins.
         GLib.idle_add(self.remind_of_hidden_pins)
 
@@ -144,16 +152,15 @@ class App(Gtk.Application):
         self.capturing = True
         if image:
             try:
-                self.on_captured(
-                    native.pixbuf_to_surface(output.load_image(image)),
-                    None)
+                self.on_captured(capture.split_monitors(
+                    native.pixbuf_to_surface(output.load_image(image))), None)
             except (GLib.Error, ValueError) as error:
                 self.on_captured(None, getattr(error, "message", str(error)))
             return
-        run = lambda: capture.grab(self.bus, self.on_captured) and False
+        run = lambda: self.faster.grab(self.on_captured) and False
         GLib.timeout_add(min(delay, 3600) * 1000, run) if delay > 0 else run()
 
-    def on_captured(self, surface, error):
+    def on_captured(self, shots, error):
         self.capturing = False
         if error == capture.DENIED:
             self.ask_permission()
@@ -161,8 +168,7 @@ class App(Gtk.Application):
         if error:
             self.notify("Snip failed", error)
             return
-        self.session = SnipSession(
-            capture.split_monitors(surface), self.state, self.on_snipped)
+        self.session = SnipSession(shots, self.state, self.on_snipped)
 
     def ask_permission(self):
         """Request access again from a focused window.
@@ -182,7 +188,7 @@ class App(Gtk.Application):
                         "Con_tinue", Gtk.ResponseType.ACCEPT)
         box.set_default_response(Gtk.ResponseType.ACCEPT)
 
-        def answered(_surface, error):
+        def answered(_shots, error):
             box.destroy()
             self.capturing = False
             if error:

@@ -10,6 +10,7 @@ from . import APP_ID, native
 
 PORTAL = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
+REQUEST = "org.freedesktop.portal.Request"
 DENIED = "Snaptack is not allowed to take screenshots yet."
 
 
@@ -60,7 +61,7 @@ def wake_portal(bus):
                  None, Gio.DBusCallFlags.NO_AUTO_START, -1, None, None)
 
 
-def _register(bus, then):
+def register(bus, then):
     """Tell the portal who we are, then call then(available).
 
     Permission is remembered by name, and a restarted portal forgets us, so
@@ -84,13 +85,15 @@ def _register(bus, then):
 
 
 def grab(bus, done):
-    """Capture the desktop, then call done(surface, error_message)."""
+    """Capture the desktop, then call done(shots, error_message).
+
+    shots: a MonitorShot for each monitor, or None."""
     if not os.environ.get("WAYLAND_DISPLAY"):
         root = Gdk.get_default_root_window()
         pixbuf = Gdk.pixbuf_get_from_window(
             root, 0, 0, root.get_width(), root.get_height())
         if pixbuf:
-            done(native.pixbuf_to_surface(pixbuf), None)
+            done(split_monitors(native.pixbuf_to_surface(pixbuf)), None)
         else:
             done(None, "The X server refused the screen capture.")
         return
@@ -103,32 +106,66 @@ def grab(bus, done):
             done(None, "Ubuntu's screenshot service is not responding yet. "
                        "Please try again in a moment.")
 
-    _register(bus, registered)
+    register(bus, registered)
+
+
+class Request:
+    """A portal call, answered later through then(code, results, error).
+
+    code is 0 on success, and None if the call itself failed.
+    """
+    def __init__(self, bus, interface, method, arguments, options, then):
+        self.bus, self.then = bus, then
+        token = f"snaptack{GLib.random_int()}"
+        sender = bus.get_unique_name()[1:].replace(".", "_")
+        self.path = f"{PORTAL_PATH}/request/{sender}/{token}"
+        self.subscription = bus.signal_subscribe(
+            PORTAL, REQUEST, "Response", self.path, None,
+            Gio.DBusSignalFlags.NONE,
+            lambda *args: self._answer(*args[5].unpack(), None))
+        options = {**options, "handle_token": GLib.Variant("s", token)}
+        bus.call(PORTAL, PORTAL_PATH, interface, method,
+                 GLib.Variant.new_tuple(*arguments, GLib.Variant("a{sv}", options)),
+                 None, Gio.DBusCallFlags.NONE, -1, None, self._called)
+
+    def _called(self, source, result):
+        try:
+            source.call_finish(result)
+        except GLib.Error as error:
+            self._answer(None, {}, error.message)
+
+    def _answer(self, code, results, error):
+        if self.subscription:
+            self.bus.signal_unsubscribe(self.subscription)
+            self.subscription = 0
+            self.then(code, results, error)
+
+    def close(self):
+        """Give up; then() will not be called."""
+        if self.subscription:
+            self.bus.signal_unsubscribe(self.subscription)
+            self.subscription = 0
+            self.bus.call(PORTAL, self.path, REQUEST, "Close", None, None,
+                          Gio.DBusCallFlags.NONE, -1, None, None)
 
 
 def _grab_portal(bus, done):
-    token = f"snaptack{GLib.random_int()}"
-    sender = bus.get_unique_name()[1:].replace(".", "_")
-    path = f"{PORTAL_PATH}/request/{sender}/{token}"
-
-    def finish(surface, error):
-        bus.signal_unsubscribe(subscription)
-        done(surface, error)
-
-    def on_response(_bus, _sender, _path, _iface, _signal, params):
-        code, results = params.unpack()
+    def answered(code, results, error):
+        if code is None:
+            done(None, f"The screenshot service failed: {error}")
+            return
         if code != 0:
-            finish(None, DENIED)
+            done(None, DENIED)
             return
         uri = urlparse(results.get("uri", ""))
         if uri.scheme != "file" or uri.netloc:
-            finish(None, "The screenshot service returned no local file.")
+            done(None, "The screenshot service returned no local file.")
             return
         filename = unquote(uri.path)
         try:
             surface = cairo.ImageSurface.create_from_png(filename)
         except (OSError, cairo.Error) as error:
-            finish(None, f"Could not read the screenshot: {error}")
+            done(None, f"Could not read the screenshot: {error}")
             return
         finally:
             # The portal wrote this file only for us; don't leave it behind.
@@ -136,17 +173,8 @@ def _grab_portal(bus, done):
                 os.unlink(filename)
             except OSError:
                 pass
-        finish(surface, None)
+        done(split_monitors(surface), None)
 
-    def on_called(source, result):
-        try:
-            source.call_finish(result)
-        except GLib.Error as error:
-            finish(None, f"The screenshot service failed: {error.message}")
-
-    subscription = bus.signal_subscribe(
-        PORTAL, "org.freedesktop.portal.Request", "Response", path, None,
-        Gio.DBusSignalFlags.NONE, on_response)
     # Ask our shell extension to skip the flash and shutter sound. Calls to the
     # shell are ordered, and without the extension this simply does nothing.
     try:
@@ -155,8 +183,6 @@ def _grab_portal(bus, done):
                       Gio.DBusCallFlags.NO_AUTO_START, 500, None)
     except GLib.Error:
         pass
-    options = {"handle_token": GLib.Variant("s", token),
-               "interactive": GLib.Variant("b", False)}
-    bus.call(PORTAL, PORTAL_PATH, "org.freedesktop.portal.Screenshot",
-             "Screenshot", GLib.Variant("(sa{sv})", ("", options)),
-             None, Gio.DBusCallFlags.NONE, -1, None, on_called)
+    Request(bus, "org.freedesktop.portal.Screenshot", "Screenshot",
+            [GLib.Variant("s", "")], {"interactive": GLib.Variant("b", False)},
+            answered)

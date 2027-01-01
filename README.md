@@ -76,6 +76,18 @@ Drag to select, or click for the whole screen. Drag the handles to resize.
 
 In the text tool, click elsewhere or press Ctrl+Enter to finish.
 
+### Faster snips
+
+With several or very large screens, a snip can take a few seconds to appear,
+because GNOME compresses every screenshot. Tick *Faster snips (uses screen
+sharing)* in the tray menu to avoid that. Ubuntu then asks which screens to
+share: choose all of them and let it remember your choice.
+
+Snaptack takes one picture of each screen and stops sharing at once. GNOME may
+briefly show its screen sharing icon, which can end up in the snip. The
+permission covers the monitors connected at that moment, so tick it again for
+another setup. If sharing fails, Snaptack takes a normal screenshot instead.
+
 > [!WARNING]
 > Pixelated text can sometimes be reconstructed. Crop out real secrets instead.
 
@@ -143,8 +155,9 @@ snaptack quit
 
 Screenshots go through the desktop portal, so Ubuntu's screenshot permission
 applies. A snip is held in memory unless you save or pin it, and the file the
-portal creates is deleted as soon as it has been read. Snaptack makes no network
-connections.
+portal creates is deleted as soon as it has been read. *Faster snips* uses the
+portal's screen sharing instead, which has its own permission and creates no
+file. Snaptack makes no network connections.
 
 The app runs through XWayland because Wayland gives apps no way to place windows
 or keep them on top. The GNOME Shell extension in `shell-extension/` takes no

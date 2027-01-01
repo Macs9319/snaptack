@@ -101,14 +101,17 @@ class Tray:
             GLib.idle_add(self._choose, item_id)
 
     def _choose(self, item_id):
-        entry = self.entries[item_id - 1]
-        entry[1]()
-        if len(entry) > 2:      # the shell caches ticks until told otherwise
-            self.bus.emit_signal(
-                None, MENU_PATH, "com.canonical.dbusmenu",
-                "ItemsPropertiesUpdated", GLib.Variant(
-                    "(a(ia{sv})a(ias))", ([(item_id, self._props(item_id))], [])))
+        self.entries[item_id - 1][1]()
+        self.refresh()
         return False
+
+    def refresh(self):
+        """Show the current ticks; the shell caches them until told otherwise."""
+        ticks = [(i, self._props(i)) for i, entry in enumerate(self.entries, 1)
+                 if entry and len(entry) > 2]
+        self.bus.emit_signal(
+            None, MENU_PATH, "com.canonical.dbusmenu", "ItemsPropertiesUpdated",
+            GLib.Variant("(a(ia{sv})a(ias))", (ticks, [])))
 
     def _menu_call(self, _c, _s, _p, _i, method, params, invocation):
         args = params.unpack()
